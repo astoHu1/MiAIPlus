@@ -7,9 +7,12 @@ import android.os.SystemClock;
 import android.util.Log;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicLong;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Opt-in metadata only. Logging failures must never change a phone-use result. */
@@ -419,6 +422,7 @@ final class PhoneUseLog {
                     "associatedImages", associatedImages, "imageBase64Chars", imageBase64Chars,
                     "requestBytes", requestBytes, "tools", tools == null ? 0 : tools.length(),
                     "toolsBytes", tools == null ? 0 : tools.toString().getBytes(StandardCharsets.UTF_8).length,
+                    "toolSizes", toolSizes(tools),
                     "textChars", counts.textChars, "systemTextChars", counts.systemTextChars,
                     "userTextChars", counts.userTextChars, "assistantTextChars", counts.assistantTextChars,
                     "toolTextChars", counts.toolTextChars, "otherTextChars", counts.otherTextChars,
@@ -426,6 +430,29 @@ final class PhoneUseLog {
                     "argumentChars", counts.argumentChars, "opaqueChars", counts.opaqueChars);
             }
         } catch (Exception ignored) { event("request_inspection_failed"); }
+    }
+    private static JSONObject toolSizes(JSONArray tools) throws JSONException {
+        if (tools == null || tools.length() == 0) return null;
+        var sizes = new LinkedHashMap<String, Integer>();
+        for (int i = 0; i < tools.length(); i++) {
+            Object element = tools.opt(i);
+            Object name = null;
+            if (element instanceof JSONObject tool) {
+                name = tool.opt("name");
+                JSONObject function = tool.optJSONObject("function");
+                if (function != null && (!(name instanceof String text) || text.isEmpty()))
+                    name = function.opt("name");
+            }
+            String suffix = "#" + i;
+            String key = name instanceof String text && !text.isEmpty() ? text : suffix;
+            while (sizes.containsKey(key)) key += suffix;
+            sizes.put(key, String.valueOf(element).getBytes(StandardCharsets.UTF_8).length);
+        }
+        var sorted = new ArrayList<>(sizes.entrySet());
+        sorted.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+        JSONObject result = new JSONObject();
+        for (var entry : sorted) result.put(entry.getKey(), entry.getValue().intValue());
+        return result;
     }
     /** Text lengths are UTF-16 code units by protocol role, not tokens or inferred task facts. */
     private static final class RequestCounts {

@@ -160,10 +160,11 @@ public final class PhoneUseLogTest {
     @Test public void requestBurdenCountsChatAndResponsesRolesCallsAndUtf8WithoutChangingBody() throws Exception {
         enable(true);
         String system = "规则-secret", user = "任务😀-secret", assistant = "结果-secret", result = "操作-secret";
+        String toolName = "test_tool";
         JSONObject call = new JSONObject().put("id", "call-private-secret").put("type", "function")
-            .put("function", new JSONObject().put("name", "private-tool-secret").put("arguments", "{\"text\":\"私密-secret\"}"));
+            .put("function", new JSONObject().put("name", toolName).put("arguments", "{\"text\":\"私密-secret\"}"));
         JSONArray tools = new JSONArray().put(new JSONObject().put("type", "function").put("function",
-            new JSONObject().put("name", "private-tool-secret").put("description", "工具-secret")
+            new JSONObject().put("name", toolName).put("description", "工具-secret")
                 .put("parameters", new JSONObject().put("type", "object"))));
         JSONObject chat = new JSONObject().put("model", "private-model-secret").put("tools", tools)
             .put("messages", new JSONArray().put(ModelClient.message("system", system))
@@ -184,8 +185,11 @@ public final class PhoneUseLogTest {
                 assertEquals(system.length() + user.length() + assistant.length() + result.length(), record.getLong("textChars"));
                 assertEquals(0, record.getLong("otherTextChars"));
                 assertEquals(1, record.getInt("tools"));
-                assertEquals(body.getJSONArray("tools").toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length,
+                JSONArray bodyTools = body.getJSONArray("tools");
+                assertEquals(bodyTools.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length,
                     record.getLong("toolsBytes"));
+                assertEquals(bodyTools.getJSONObject(0).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length,
+                    record.getJSONObject("toolSizes").getInt(toolName));
                 assertEquals(1, record.getInt("functionCalls"));
                 assertEquals(1, record.getInt("functionResults"));
                 assertEquals(call.getJSONObject("function").getString("arguments").length(), record.getLong("argumentChars"));

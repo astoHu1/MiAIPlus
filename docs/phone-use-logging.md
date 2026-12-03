@@ -69,7 +69,7 @@ adb logcat -v threadtime 'MiAIPlusPhoneUse:I' '*:S' > phone-use.log
 
 ### 请求负担计量
 
-受控外部传输的 `model_request` 增加纯长度／数量字段：`requestBytes` 为实际发送 JSON 的 UTF-8 字节；`tools`／`toolsBytes` 为工具数和工具 schema JSON 字节；`textChars` 及 `systemTextChars`／`userTextChars`／`assistantTextChars`／`toolTextChars`／`otherTextChars` 按协议角色统计文本。`functionCalls`／`functionResults`、`argumentChars` 和 `opaqueChars` 分别统计调用／结果、参数字符串和 encrypted reasoning 长度，不输出其内容。`requestRef` 关联同一次请求的汇总与 `request_image`，不作为任务授权或帧身份。
+受控外部传输的 `model_request` 增加纯长度／数量字段：`requestBytes` 为实际发送 JSON 的 UTF-8 字节；`tools`／`toolsBytes` 为工具数和工具 schema JSON 字节；`toolSizes` 仅记录工具名及对应的 JSON UTF-8 字节数，按字节数降序排列；`textChars` 及 `systemTextChars`／`userTextChars`／`assistantTextChars`／`toolTextChars`／`otherTextChars` 按协议角色统计文本。`functionCalls`／`functionResults`、`argumentChars` 和 `opaqueChars` 分别统计调用／结果、参数字符串和 encrypted reasoning 长度，不输出其内容。`requestRef` 关联同一次请求的汇总与 `request_image`，不作为任务授权或帧身份。
 
 `*Chars` 的单位是 UTF-16 code units，`imageBase64Chars` 是 Base64 字符数，均不是 token。`associatedImages` 表示命中最近 32 个图片摘要；Responses 的 `function_call_output.output` 参与观察文本统计。关闭详细日志时不增加请求序列化或 UTF-8 副本。
 
