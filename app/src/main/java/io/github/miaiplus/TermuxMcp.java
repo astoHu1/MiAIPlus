@@ -194,7 +194,10 @@ final class TermuxMcp {
 
     static String toolDescription(PluginToolSpec tool) {
         return switch (tool.sourceName()) {
-            case "run", "run_digest" -> "Execute the exact cmd with Bash as the Termux app. "
+            // Both names run through the same managed Bash adapter; describe the contract once.
+            case "run_digest" -> "Same Bash execution contract and arguments as "
+                + PluginToolSpec.mcpName(tool.pluginId(), "run") + ".";
+            case "run" -> "Execute the exact cmd with Bash as the Termux app. "
                 + "HOME/TMPDIR/cwd are real absolute paths returned in the result; quoting, substitutions and cd use Bash semantics. "
                 + "stdout/stderr merge in process write order; redirections are respected. "
                 + "timeout_ms defaults to 10000, up to 40000 synchronously. For longer jobs set background=true "

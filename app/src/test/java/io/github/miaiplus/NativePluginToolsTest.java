@@ -280,7 +280,8 @@ public class NativePluginToolsTest {
         assertTrue(NativePluginTools.refresh(context));
         NativePluginTools.synchronizeRegistry(registry);
         Tool tool = registry.get(shell.name());
-        assertTrue(tool.getDescription().contains("Independent commands can run in parallel"));
+        assertTrue(tool.getDescription().contains(
+            "Same Bash execution contract and arguments as " + PluginToolSpec.mcpName(id, "run") + "."));
         provider.result = "Termux 工具报告失败。\n{\"ok\":false,\"exit\":7}";
         ToolResult.Success failedCommand = (ToolResult.Success)execute(tool);
         assertTrue(failedCommand.getResult().contains("\"exit\":7"));
