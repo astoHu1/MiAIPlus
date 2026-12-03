@@ -36,12 +36,12 @@
   <div class="hero-copy">
     <p class="kicker">超级小爱 · LSPosed 模块 · 开源</p>
     <h1>说一句话，<br>小爱替你点完。</h1>
-    <p class="lead">MiAIPlus 给超级小爱加上操作手机的能力，并能接入 MCP 工具和你自己的模型。默认使用小爱当前模型，无需额外 API。</p>
+    <p class="lead">MiAIPlus 给超级小爱加上操作手机的能力，并能接入 MCP 工具、Eta 和你自己的模型。默认使用小爱当前模型，无需额外 API。</p>
     <div class="actions">
       <a class="btn primary" href="https://github.com/astoHu1/MiAIPlus/releases">下载 APK</a>
       <a class="btn" href="https://github.com/astoHu1/MiAIPlus">查看源码</a>
     </div>
-    <p class="fine">需要 HyperOS 3+、LSPosed（API 102）与超级小爱 8.2.65.4714 或 8.3.30.4420。</p>
+    <p class="fine">需要 HyperOS 3+、LSPosed（API 102）与超级小爱 8.2.65.4714、8.2.66.8912 或 8.3.30.4420。</p>
   </div>
 
   <div class="hero-visual" aria-label="示意：用户请求与小爱执行步骤">
@@ -62,7 +62,7 @@
 
 <section id="features" class="section">
   <div class="wrap">
-    <h2 class="section-title">四项能力，都在小爱的对话里</h2>
+    <h2 class="section-title">五项能力，都在小爱的对话里</h2>
   </div>
 
   <article class="feature wrap">
@@ -116,12 +116,33 @@
 
   <article class="feature wrap reverse">
     <div class="feature-copy">
+      <p class="tag">Eta Agent</p>
+      <h3>复杂任务，交给 Eta 去办</h3>
+      <p>对小爱说「让 Eta 帮我……」，多步任务、跨应用操作、深度调研和日志分析就会转给本机安装的 <a href="https://github.com/Mangi-11/Eta">Eta</a>，用 Eta 自己配置的模型执行。</p>
+      <ul class="points">
+        <li>只提到 Eta 不会触发委派</li>
+        <li>控屏也可以整体交给 Eta 执行</li>
+      </ul>
+    </div>
+    <div class="chat-card" aria-label="示意：委派给 Eta 的对话">
+      <p class="bubble user">让 Eta 帮我比较三款耳机的评测</p>
+      <ol class="steps">
+        <li>委派给 Eta</li>
+        <li>Eta 搜索并阅读评测</li>
+        <li>整理对比结果</li>
+      </ol>
+      <p class="bubble ai">Eta 已完成，对比结果如下。</p>
+    </div>
+  </article>
+
+  <article class="feature wrap">
+    <div class="feature-copy">
       <p class="tag">自定义模型</p>
       <h3>想换模型，就填上你自己的服务</h3>
       <p>填写服务地址、API 密钥和模型名称，开启「使用外部模型」即可。</p>
       <ul class="points">
         <li>保存多套配置，随时切换</li>
-        <li>支持 Responses 与 Chat Completions</li>
+        <li>支持 Responses、Chat Completions 与 Anthropic Messages</li>
       </ul>
     </div>
     <figure class="phone small"><img src="./img/model.webp" alt="模型 API 页截图：配置名称、服务地址、API 密钥、模型名称与协议" width="720" height="1600" loading="lazy"></figure>
@@ -165,8 +186,9 @@
       <dl>
         <dt>系统</dt><dd>支持 miclaw 的 HyperOS 3+</dd>
         <dt>框架</dt><dd>支持 API 102 的 LSPosed</dd>
-        <dt>超级小爱</dt><dd>8.2.65.4714 或 8.3.30.4420</dd>
+        <dt>超级小爱</dt><dd>8.2.65.4714、8.2.66.8912 或 8.3.30.4420</dd>
         <dt>后台控屏 / Termux</dt><dd>root</dd>
+        <dt>Eta Agent</dt><dd>官方签名的 Eta 3.4.4 或更高版本</dd>
       </dl>
     </div>
   </div>
@@ -182,6 +204,10 @@
     <details>
       <summary>没有 root 能用吗？</summary>
       <p>可以。只有后台控屏和 Termux 一键配置需要 root。</p>
+    </details>
+    <details>
+      <summary>能改小爱的人设吗？</summary>
+      <p>可以。在「首页 → 对话 → 系统提示词」追加人设或替换系统提示词，可保存多套方案随时切换，默认关闭。</p>
     </details>
     <details>
       <summary>遇到问题怎么排查？</summary>
