@@ -102,7 +102,7 @@ final class NativeSpeechPolicyHook {
                 if (miclaw.get() != null) dialogs.record((String)p.args[0], miclaw.get());
             }
         }));
-        Class<?> streamPolicy = Reflector.findClass(HostCompatibility.choose("xf1.t1", "ah1.u1"), loader);
+        Class<?> streamPolicy = Reflector.findClass(HostCompatibility.choose("xf1.t1", "ah1.u1", "ah1.t1"), loader);
         hooks.add(Hooks.hookMethod(streamPolicy.getDeclaredMethod("isEnabled", String.class), new HookCallback() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 if (p.hasThrowable()) return;
@@ -122,7 +122,7 @@ final class NativeSpeechPolicyHook {
             @Override protected void afterHookedMethod(MethodHookParam p) { if (!p.hasThrowable()) dialogs.remove((String)p.args[0]); }
         }));
         // Action narration has a linking branch that ignores the normal global needTts field.
-        hooks.add(Hooks.hookMethod(Reflector.findClass(HostCompatibility.choose("fo1.x", "rp1.x"), loader)
+        hooks.add(Hooks.hookMethod(Reflector.findClass(HostCompatibility.choose("fo1.x", "rp1.x", "sp1.v"), loader)
             .getDeclaredMethod("speakTts", String.class, Reflector.findClass(HostCompatibility.choose("g21.a", "x21.a"), loader)),
             new HookCallback() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {

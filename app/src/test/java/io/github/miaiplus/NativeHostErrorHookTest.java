@@ -32,7 +32,7 @@ public final class NativeHostErrorHookTest {
         prefs.edit().clear().commit();
         PhoneUseLog.disposeRemote();
         HostTrace.clear();
-        HostCompatibility.select("8.2.65.4714", 508002065L);
+        HostCompatibility.use(HostCompatibility.Profile.LEGACY);
     }
 
     @Test public void disabledDiagnosticsDoNotReadHostErrorPayload() throws Exception {
@@ -78,7 +78,7 @@ public final class NativeHostErrorHookTest {
 
     @Test public void missingOptionalAgentMetadataDoesNotLoseTheErrorCode() throws Exception {
         prefs.edit().putBoolean(Config.PHONE_USE_LOG_KEY, true).commit();
-        HostCompatibility.select("8.3.30.4420", 508003030L);
+        HostCompatibility.use(HostCompatibility.Profile.MODERN);
         NativeHostErrorHook.recordAgentError(new AgentError(), HostTrace.snapshot());
         var entries = ShadowLog.getLogsForTag(PhoneUseLog.TAG);
         assertEquals(1, entries.size());

@@ -93,7 +93,6 @@ final class DiagnosticEnvironment {
         catch (PackageManager.NameNotFoundException missing) { return host.put("installed", false); }
         return host.put("installed", true).put("versionName", info.versionName)
             .put("versionCode", info.getLongVersionCode())
-            .put("profile", HostCompatibility.profile(info.versionName, info.getLongVersionCode()))
             .put("enabled", info.applicationInfo == null || info.applicationInfo.enabled)
             .put("lastUpdateTime", info.lastUpdateTime);
     }

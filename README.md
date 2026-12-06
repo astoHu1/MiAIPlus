@@ -4,7 +4,7 @@
 
 [下载 APK](https://github.com/astoHu1/MiAIPlus/releases) · [配置界面](docs/settings-ui.md) · [验证记录](docs/validation.md)
 
-需要支持 miclaw 的 HyperOS 3+、支持 API 102 的 LSPosed，以及超级小爱 **8.2.65.4714、8.2.66.8912 或 8.3.30.4420**。
+需要支持 miclaw 的 HyperOS 3+、支持 API 102 的 LSPosed 和超级小爱。模块启动时根据小爱实际提供的接口尝试加载，已适配 **8.2.65.4714、8.2.66.8912、8.3.30.4420 和 8.3.50.9319**。
 
 ## 能做什么
 

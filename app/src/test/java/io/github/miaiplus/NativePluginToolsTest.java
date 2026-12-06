@@ -39,7 +39,7 @@ public class NativePluginToolsTest {
 
     @Before public void setup() throws Exception {
         Hooks.thaw();
-        HostCompatibility.select("8.2.65.4714", 508002065L);
+        HostCompatibility.use(HostCompatibility.Profile.LEGACY);
         NativePluginTools.dispose();
         context = RuntimeEnvironment.getApplication();
         provider = new CatalogProvider();
@@ -55,7 +55,7 @@ public class NativePluginToolsTest {
     @After public void cleanup() {
         Hooks.thaw();
         NativePluginTools.dispose();
-        HostCompatibility.select("8.2.65.4714", 508002065L);
+        HostCompatibility.use(HostCompatibility.Profile.LEGACY);
     }
 
     @Test public void phoneUseAndMcpUseOneCatalogAndKeepDistinctNativeDefinitions() throws Exception {
@@ -147,7 +147,7 @@ public class NativePluginToolsTest {
     }
 
     @Test public void modernProfileUsesRegisterAndNeverRequiresLegacySystemSet() {
-        HostCompatibility.select("8.3.30.4420", 508003030L);
+        HostCompatibility.use(HostCompatibility.Profile.MODERN);
         assertTrue(NativePluginTools.refresh(context));
         NativePluginTools.synchronizeRegistry(registry);
         assertEquals(2, registry.size());
@@ -157,7 +157,7 @@ public class NativePluginToolsTest {
     }
 
     @Test public void invisibleForeignRegistrationIsNotMistakenForAnAvailableName() {
-        HostCompatibility.select("8.3.30.4420", 508003030L);
+        HostCompatibility.use(HostCompatibility.Profile.MODERN);
         Tool foreign = foreign(PhoneUseRouting.FOREGROUND_TOOL);
         registry.register(foreign);
         registry.hiddenNames.add(PhoneUseRouting.FOREGROUND_TOOL);

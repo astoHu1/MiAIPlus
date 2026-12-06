@@ -21,7 +21,7 @@ import io.github.miaiplus.hook.Hooks;
 import io.github.miaiplus.hook.Reflector;
 import java.util.List;
 
-/** Version-pinned chat mode entry; never changes Xiaomi's AUTO/QUICK/EXPERT enum or stored mode. */
+/** Chat mode entry that keeps Xiaomi's AUTO/QUICK/EXPERT enum and stored mode intact. */
 final class NativeReasoningHook {
     private NativeReasoningHook() {}
     private static final java.util.Map<TextView, CharSequence> stockLabels = new java.util.WeakHashMap<>();
@@ -30,9 +30,12 @@ final class NativeReasoningHook {
     private static java.lang.ref.WeakReference<Object> fullScreenPopup = new java.lang.ref.WeakReference<>(null);
     private record FullScreenMenu(View anchor, Bundle config) { }
     private static final ThreadLocal<FullScreenMenu> fullScreenMenu = new ThreadLocal<>();
-    // FloatStateMorePopup resources in the exact supported host version.
+    // FloatStateMorePopup's menu_more_ai_mode resource in each binding set.
     static final int FLOAT_MODE_ITEM = 0x7f0a0a43;
-    static int floatingModeItem() { return HostCompatibility.modern() ? 0x7f0a0a86 : FLOAT_MODE_ITEM; }
+    static int floatingModeItem() {
+        if (HostCompatibility.current()) return 0x7f0a0a89;
+        return HostCompatibility.modern() ? 0x7f0a0a86 : FLOAT_MODE_ITEM;
+    }
     private static final int FLOAT_EFFORT_ITEM = 0x00f10000;
     private static java.lang.ref.WeakReference<PopupWindow> active = new java.lang.ref.WeakReference<>(null);
     static void dispose() throws Exception {

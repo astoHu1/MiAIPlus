@@ -2,6 +2,7 @@ package io.github.miaiplus;
 
 import android.app.Application;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -11,8 +12,9 @@ import io.github.miaiplus.hook.Hooks;
 import io.github.miaiplus.hook.Reflector;
 
 import java.lang.reflect.Method;
+import java.util.Locale;
 
-/** Exact-version XiaoAI integration; bindings are selected before installing any host hooks. */
+/** Selects XiaoAI bindings before installing host hooks. */
 public final class XiaoAiHook extends XposedModule {
     private static final java.util.List<HookCallback.Unhook> installed = new java.util.ArrayList<>();
     private static Context context;
@@ -25,7 +27,7 @@ public final class XiaoAiHook extends XposedModule {
     private static long gateFailedAt;
     private static String hostVersionName = "";
     private static long hostVersionCode;
-    private static String hostProfile = "unsupported";
+    private static String hostProfile = "unmatched";
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
         Hooks.initialize(this);
@@ -41,16 +43,19 @@ public final class XiaoAiHook extends XposedModule {
     }
     private static void initialize(Application application, ClassLoader loader) {
         context = application;
-        HostTrace.stage("host_version");
+        hostVersionName = "";
+        hostVersionCode = 0;
+        hostProfile = "unmatched";
         try {
             var info = context.getPackageManager().getPackageInfo("com.miui.voiceassist", 0);
-            hostVersionName = String.valueOf(info.versionName); hostVersionCode = info.getLongVersionCode();
-            hostProfile = HostCompatibility.profile(info.versionName, hostVersionCode);
-            if (!HostCompatibility.select(info.versionName, info.getLongVersionCode())) {
-                report("unsupported: " + info.versionName + " (" + info.getLongVersionCode() + ")");
-                status("install", "phase", "unsupported");
-                return;
-            }
+            hostVersionName = info.versionName == null ? "" : info.versionName;
+            hostVersionCode = info.getLongVersionCode();
+        } catch (PackageManager.NameNotFoundException | RuntimeException unavailable) {
+            android.util.Log.w("MiAIPlus", "XiaoAI version metadata unavailable", unavailable);
+        }
+        HostTrace.stage("host_bindings");
+        try {
+            hostProfile = HostCompatibility.select(loader).name().toLowerCase(Locale.ROOT);
             install(loader);
         } catch (Throwable failure) {
             // Read before cleanup: which hook group and which XiaoAi binding stopped the install.
@@ -60,18 +65,36 @@ public final class XiaoAiHook extends XposedModule {
             for (int i = 0; i + 1 < cause.length; i += 2) if ("binding".equals(cause[i])) binding = String.valueOf(cause[i + 1]);
             Hooks.log(failure);
             android.util.Log.e("MiAIPlus", "Host hook initialization failed", failure);
-            try { Class.forName("io.github.miaiplus.PluginPlatformProbe").getMethod("dispose", Context.class).invoke(null, context); }
-            catch (Throwable ignored) { }
-            try { NativePluginTools.dispose(); } catch (Exception ignored) { }
-            try { NativeModelHook.dispose(); } catch (Exception ignored) { }
             Hooks.unhookAll(); installed.clear();
-            try { NativeSpeechPolicyHook.dispose(); } catch (Exception ignored) { }
-            if (interaction != null && !interaction.isRunning()) try { interaction.dispose(); } catch (Exception ignored) { }
+            if (!hostProfile.equals("unmatched")) {
+                cleanup(() -> disposeProbe("io.github.miaiplus.HookSmokeProbe"));
+                cleanup(() -> disposeProbe("io.github.miaiplus.PluginPlatformProbe"));
+                cleanup(NativeReasoningHook::dispose);
+                cleanup(NativePluginTools::dispose);
+                cleanup(NativeTurnLifecycle::dispose);
+                cleanup(NativeSpeechPolicyHook::dispose);
+                cleanup(NativeModelHook::dispose);
+                if (interaction != null) cleanup(interaction::dispose);
+                interaction = null;
+            }
             report("hook failed, rolled back: " + failure.getClass().getSimpleName() + " at " + stage
                 + (binding.isEmpty() ? "" : " (" + binding + ")"));
             status("install", PhoneUseLog.concat(new Object[]{"phase", "rolled_back", "stage", stage}, cause));
         }
     }
+
+    private interface Cleanup { void run() throws Exception; }
+
+    private static void cleanup(Cleanup step) {
+        try { step.run(); }
+        catch (Exception | LinkageError failure) { Hooks.log(failure); }
+    }
+
+    private static void disposeProbe(String name) throws ReflectiveOperationException {
+        try { Class.forName(name).getMethod("dispose", Context.class).invoke(null, context); }
+        catch (ClassNotFoundException expected) { }
+    }
+
     @Override public boolean onHotReloading(HotReloadingParam param) {
         // A refused reload leaves this XiaoAi on its current module code; say which condition refused it.
         if (!Hooks.freeze()) { status("reload", "phase", "reload_refused", "reason", "hook_call_in_progress"); return false; }
@@ -90,10 +113,8 @@ public final class XiaoAiHook extends XposedModule {
             NativeTurnLifecycle.dispose();
             NativeSpeechPolicyHook.dispose();
             NativeModelHook.dispose();
-            try { Class.forName("io.github.miaiplus.HookSmokeProbe").getMethod("dispose", Context.class).invoke(null, context); }
-            catch (ClassNotFoundException expected) { }
-            try { Class.forName("io.github.miaiplus.PluginPlatformProbe").getMethod("dispose", Context.class).invoke(null, context); }
-            catch (ClassNotFoundException expected) { }
+            disposeProbe("io.github.miaiplus.HookSmokeProbe");
+            disposeProbe("io.github.miaiplus.PluginPlatformProbe");
             if (interaction != null) interaction.dispose();
             param.setSavedInstanceState(null);
             return true;
@@ -324,6 +345,8 @@ public final class XiaoAiHook extends XposedModule {
         // Diagnostic observers of XiaoAi's own error path. Optional: a build without one keeps every feature.
         HostTrace.stage("diagnostics");
         String optional = String.join(",", NativeHostErrorHook.install(context, loader, installed));
+        HostTrace.stage("interaction_ui");
+        MainThread.call(() -> { interaction.register(); return null; });
         HostTrace.stage("ready");
         report("ready: api102 + focus-island + hot-reload + controlApp + descriptions + prompt + native-planner + global-model + host-ui-guard"
             + guards + "; " + Application.getProcessName());

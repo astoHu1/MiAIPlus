@@ -46,7 +46,7 @@ python3 scripts/package_release.py  # After release build; source archive and ch
 
 ## Invariants
 
-- Preserve Android 13+, LSPosed API 102, and exact XiaoAI version checks. Keep API dependencies `compileOnly` and service dependencies packaged. Release hooks, callbacks, clients, and host references before reload; reject reload while busy.
+- Preserve Android 13+ and LSPosed API 102. Select XiaoAI bindings by host class and method signatures on load and reload. Use host version numbers for diagnostics and roll back failed hook installs. Keep API dependencies `compileOnly` and service dependencies packaged. Release hooks, callbacks, clients, and host references before reload; reject reload while busy.
 - Leave default API endpoint/key/model empty. Never commit credentials, signing material, personal device data, or decompiled content. Preserve IPC identity checks, lock-screen/secure-window/password/CAPTCHA restrictions, cancellation, confirmation, and timeouts.
 - Background display is implemented. The compatibility/default-screen preference is off by default; native foreground/background tools select their own screen. Preserve session/tool ownership, task-bound consent, cancellation, and original-conversation return. Behavior and device evidence: `docs/background-display.md`. Background failures must stop the task, never silently fall back to the physical screen. Only the documented explicit app-conflict handoff may switch modes; invalidate old observations/coordinates and enforce its consent rules.
 - Treat working-tree features separately from committed/published capabilities. Consult current source and dated validation records; older sections may describe superseded behavior.

@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Set;
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -21,37 +22,58 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @org.robolectric.annotation.Config(sdk = 33, application = Application.class)
 public class HostCompatibilityTest {
+    private static final String LEGACY_PROMPT = "as.a";
+    private static final String MODERN_PROMPT = "rs.a";
+    private static final String LEGACY_OVERLAY = "com.xiaomi.voiceassistant.widget.s1";
+    private static final String MODERN_OVERLAY = "com.xiaomi.voiceassistant.widget.a2";
+    private static final String CURRENT_OVERLAY = "com.xiaomi.voiceassistant.widget.b2";
+
     @After public void restoreLegacyProfile() {
-        HostCompatibility.select("8.2.65.4714", 508002065L);
+        HostCompatibility.use(HostCompatibility.Profile.LEGACY);
         HostTrace.clear();
     }
 
-    @Test public void onlyExactVersionNameAndCodeSwitchProfilesAndLegacyBindingsRestore() {
-        assertTrue(HostCompatibility.select("8.3.30.4420", 508003030L));
-        assertEquals("legacy", HostCompatibility.profile("8.2.65.4714", 508002065L));
-        assertEquals("legacy", HostCompatibility.profile("8.2.66.8912", 508002066L));
-        assertEquals("unsupported", HostCompatibility.profile("8.2.66.8912", 508002065L));
-        assertEquals("unsupported", HostCompatibility.profile("8.3.30.4420", 508003031L));
-        assertEquals("unsupported", HostCompatibility.profile(null, 0));
-        assertTrue("diagnostic lookup does not change active bindings", HostCompatibility.modern());
+    @Test public void selectsNewestMatchingProfileWhenOlderSignaturesStillExist() throws Exception {
+        ClassLoader loader = hostClasses(LEGACY_PROMPT, MODERN_PROMPT, LEGACY_OVERLAY, MODERN_OVERLAY, CURRENT_OVERLAY);
+        assertEquals(HostCompatibility.Profile.CURRENT, HostCompatibility.select(loader));
+        assertTrue(HostCompatibility.modern());
+        assertEquals(CURRENT_OVERLAY, HostCompatibility.name(LEGACY_OVERLAY));
+        assertEquals("C", HostCompatibility.choose("A", "B", "C"));
+        assertEquals("com.aios.osbot.agent.model.Message",
+            HostCompatibility.name("com.aios.osbot.agent.model.Message"));
+    }
+
+    @Test public void selectsOlderBindingsWhenTheirSignaturesMatch() throws Exception {
+        assertEquals(HostCompatibility.Profile.MODERN,
+            HostCompatibility.select(hostClasses(MODERN_PROMPT, MODERN_OVERLAY)));
+        assertTrue(HostCompatibility.modern());
         assertEquals("dn.i", HostCompatibility.name("qm.i"));
         assertEquals("B", HostCompatibility.choose("A", "B"));
         assertEquals("com.xiaomi.voiceassistant.mainui.navigator.MainNavigatorActivity", HostCompatibility.chatActivity());
-        assertEquals("com.aios.osbot.agent.model.Message",
-            HostCompatibility.name("com.aios.osbot.agent.model.Message"));
-        assertTrue(HostCompatibility.select("8.2.65.4714", 508002065L));
+
+        assertEquals(HostCompatibility.Profile.LEGACY,
+            HostCompatibility.select(hostClasses(LEGACY_PROMPT, LEGACY_OVERLAY)));
+        assertFalse(HostCompatibility.modern());
         assertEquals("qm.i", HostCompatibility.name("qm.i"));
         assertEquals("A", HostCompatibility.choose("A", "B"));
         assertEquals("com.xiaomi.voiceassistant.TabHostMainActivity", HostCompatibility.chatActivity());
-        assertTrue(HostCompatibility.select("8.3.30.4420", 508003030L));
-        assertFalse(HostCompatibility.select("8.3.30.4421", 508003030L));
-        assertFalse(HostCompatibility.modern());
-        assertFalse(HostCompatibility.select("8.3.30.4420", 508003031L));
-        assertFalse(HostCompatibility.select("8.2.65.4714", 508003030L));
-        assertTrue(HostCompatibility.select("8.2.66.8912", 508002066L));
-        assertFalse(HostCompatibility.modern());
-        assertEquals("qm.i", HostCompatibility.name("qm.i"));
-        assertFalse(HostCompatibility.select(null, 508003030L));
+    }
+
+    @Test public void incompleteProfileLeavesActiveBindingsIntact() throws Exception {
+        HostCompatibility.select(hostClasses(MODERN_PROMPT, CURRENT_OVERLAY));
+        assertThrows(NoSuchMethodException.class,
+            () -> HostCompatibility.select(hostClasses(LEGACY_PROMPT, CURRENT_OVERLAY)));
+        assertEquals(CURRENT_OVERLAY, HostCompatibility.name(LEGACY_OVERLAY));
+    }
+
+    private static ClassLoader hostClasses(String... names) {
+        Set<String> available = Set.of(names);
+        return new ClassLoader(HostCompatibilityTest.class.getClassLoader()) {
+            @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (!available.contains(name)) throw new ClassNotFoundException(name);
+                return super.loadClass(name, resolve);
+            }
+        };
     }
 
     @Test public void traceSnapshotKeepsItsOriginalRouteWhenAnotherRequestArrives() {

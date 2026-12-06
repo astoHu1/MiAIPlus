@@ -22,11 +22,11 @@ flowchart TD
   A <--> E
 ```
 
-## 小爱精确版本适配
+## 小爱宿主适配
 
-`HostCompatibility` 同时校验 versionName 与 versionCode，只接受 8.2.65.4714（508002065）、8.2.66.8912（508002066）和 8.3.30.4420（508003030），按版本选择固定绑定；8.2.66 复用 8.2.65 绑定。下文旧混淆名称为 8.2.65 绑定键，`Reflector` 在宿主 ClassLoader 中映射到对应版本名称。
+`HostCompatibility` 在小爱包加载和模块热重载时，用宿主的类和方法签名选择已有绑定。版本号用于诊断。8.2.66.8912 复用 8.2.65.4714 的绑定，8.3.30.4420 和 8.3.50.9319 各有绑定。下文旧混淆名称为 8.2.65 的绑定键，`Reflector` 在宿主 ClassLoader 中映射到已选绑定的符号。
 
-8.3.30 的主要绑定为 `rs.a` PromptBuilder、`dn.c` DynLlmClient、`dn.i/j/b` 三种直接客户端、`hn.k` Taiyi、`fn.a` 模型配置、`sp.j` 记忆、`ur.e0` HTTP getter、`rm1.f0.B/D` 普通文字发送／路由。新模型配置多一个 `sendTopP`，替换时保留原请求的该字段；外部连接仍使用模块独立干净客户端。新版能力分类以 `prompt_source=cloud` 请求小米服务端注入提示；改接外部服务时补充本地 `user_intent`／`required_capabilities` 分类 schema，并移除该私有字段，保留主 Agent 的工具选择与执行边界。
+从 8.3.30 开始，模型配置包含 `sendTopP`，替换模型时保留原请求的该字段。外部连接使用模块独立客户端。宿主能力分类以 `prompt_source=cloud` 请求小米服务端注入提示，改接外部服务时补充本地 `user_intent`／`required_capabilities` 分类 schema 并移除该私有字段，保留主 Agent 的工具选择与执行边界。
 
 新版 ToolRegistry 由依赖注入管理，不再提供静态 instance、registerSystem 或 systemToolNames。模块通过实例构造与工具查询入口向实际注册表注册两个代理，并在缓存淘汰后查询时补回；重载清理已接触实例的两个工具，不修改宿主其他工具。旧版继续使用原注册方式。新版浮窗使用 `cf1.f1` / HyperPopupMenu，在原可见性处理之后、菜单复制之前替换回答模式子项；其检查数组、选择回调与资源 ID 按版本选择。全屏页面启动签名、浮窗窗口挂载和显示方法也分别绑定。
 
@@ -141,7 +141,7 @@ OpenAI 兼容 Base URL 为 `https://opencode.ai/inference/go/openai/v1`，对应
 
 ## 改动边界
 
-Hook 仅安装在精确校验的小爱版本：工具入口、描述构造、PromptBuilder 路由、原生工具图片消息构造以及分发器和四个具体模型传输入口。安装失败撤销已安装 Hook；未改 APK、磁盘 osbot 提示词或系统服务。
+Hook 在小爱进程中覆盖工具入口、描述构造、PromptBuilder 路由、原生工具图片消息构造和模型传输。安装失败时撤销本次已安装的 Hook。
 
 支付、发送等操作由模型标记、可读动作目标与系统授权分类触发权限策略；未知模板和纯图片页面依赖模型判断。锁屏、安全窗口、密码框及验证码限制保留。
 

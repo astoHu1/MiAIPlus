@@ -694,7 +694,8 @@ public final class HookSmokeProbe {
         if (Boolean.TRUE.equals(invoke(ongoing, "isDirectAnswer")) || ((Map<?, ?>)invoke(ongoing, "getMetadata")).containsKey("cli_internal_direct_answer"))
             throw new AssertionError("ongoing observation returned as final answer");
         Object service = Reflector.newInstance(Reflector.findClass("com.xiaomi.voiceassistant.UIAgentServiceForOSBot", loader));
-        Object original = invoke(service, "getCurrentPackage");
+        Class<?> stockService = Class.forName("com.xiaomi.voiceassistant.UIAgentServiceForOSBot", false, loader);
+        Object original = invoke(Reflector.newInstance(stockService), "getCurrentPackage");
         if (!String.valueOf(invoke(original, "getText")).contains("foreground_package")) throw new AssertionError("stock tool failed");
         boolean locked = context.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked();
         String observation;

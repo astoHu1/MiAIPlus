@@ -142,7 +142,7 @@ final class NativeHostErrorHook {
 
     /** XiaoAi's own check that this ROM region may use the agent; a refusal drops the request before any model. */
     private static void agentSupport(ClassLoader loader, List<HookCallback.Unhook> hooks) throws Exception {
-        Class<?> gate = Class.forName(HostCompatibility.choose("io1.x", "up1.x"), false, loader);
+        Class<?> gate = Class.forName(HostCompatibility.choose("io1.x", "up1.x", "vp1.x"), false, loader);
         Method target = gate.getDeclaredMethod("ensureSupported", Context.class);
         if (target.getReturnType() != boolean.class) throw new IllegalStateException("agent support signature mismatch");
         hooks.add(Hooks.hookMethod(target, new HookCallback() {

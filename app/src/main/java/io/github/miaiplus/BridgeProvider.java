@@ -116,12 +116,12 @@ public final class BridgeProvider extends ContentProvider {
     private static String statusText(String key, String text) {
         boolean valid = switch (key) {
             case "phase" -> java.util.Set.of("ready", "unsupported", "rolled_back", "reload_refused", "reload_cleanup_failed").contains(text);
-            case "stage" -> java.util.Set.of("host_version", "interaction_ui", "control_app", "tool_definitions", "prompt_builder",
-                "conversation_limits", "conversation", "model", "probes", "diagnostics", "ready", "model.plugin_tools",
+            case "stage" -> java.util.Set.of("host_version", "host_bindings", "interaction_ui", "control_app", "tool_definitions", "prompt_builder",
+                "conversation_limits", "conversation", "speech_reply_policy", "model", "probes", "diagnostics", "ready", "model.plugin_tools",
                 "model.turn_lifecycle", "model.intent", "model.reasoning", "model.chat_routing", "model.voice_routing",
                 "model.messages", "model.turn_stop", "model.transport", "model.memory").contains(text);
             case "reason" -> java.util.Set.of("hook_call_in_progress", "screen_task_running", "model_request_running", "plugin_call_running").contains(text);
-            case "profile" -> java.util.Set.of("legacy", "modern", "unsupported").contains(text);
+            case "profile" -> java.util.Set.of("legacy", "modern", "current", "unmatched", "unsupported").contains(text);
             case "gate" -> java.util.Set.of("unknown", "flags_true", "flags_false", "bridge_null").contains(text)
                 || text.matches("bridge_exception:" + SYMBOL);
             case "process" -> text.matches("com\\.miui\\.voiceassist(?::[A-Za-z0-9_.]+)?");

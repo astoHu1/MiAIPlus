@@ -117,13 +117,14 @@ public final class DiagnosticLogStoreTest {
         assertEquals(java.util.List.of("{\"event\":\"after_clear\"}"), store.snapshot().lines());
 
         store.clear();
-        JSONObject state = new JSONObject().put("host", new JSONObject().put("profile", "modern"))
+        JSONObject state = new JSONObject().put("hook", new JSONObject()
+            .put("status", new JSONObject().put("profile", "modern")))
             .put("config", new JSONObject().put("enabled", false));
         bytes = new ByteArrayOutputStream(); store.exportZip(bytes, false, state);
         JSONObject environment = new JSONObject(zipEntries(bytes).get("environment.json"));
         assertEquals(DiagnosticEnvironment.SCHEMA, environment.getInt("schema"));
         assertEquals(0, environment.getInt("records"));
-        assertEquals("modern", environment.getJSONObject("host").getString("profile"));
+        assertEquals("modern", environment.getJSONObject("hook").getJSONObject("status").getString("profile"));
         assertFalse(environment.getJSONObject("config").getBoolean("enabled"));
         assertEquals(0, environment.getJSONObject("log").getInt("hostRecords"));
     }

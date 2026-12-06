@@ -41,6 +41,8 @@ final class InteractionUi implements Application.ActivityLifecycleCallbacks {
     private final Application app;
     private final Context receiverContext;
     private final ClassLoader loader;
+    private boolean lifecycleRegistered;
+    private boolean receiverRegistered;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final java.util.Map<View, Runnable> returnNavigations = new java.util.HashMap<>();
     private WeakReference<Activity> resumed = new WeakReference<>(null);
@@ -146,21 +148,6 @@ final class InteractionUi implements Application.ActivityLifecycleCallbacks {
         this.app = app; this.loader = loader;
         // The host reparents its base ContextImpl after Application.attach; use a stable owner.
         receiverContext = app.createConfigurationContext(app.getResources().getConfiguration());
-        // A reloaded generation does not receive already-resumed Activity callbacks again.
-        try {
-            Object thread = Reflector.callStaticMethod(Reflector.findClass("android.app.ActivityThread", null), "currentActivityThread");
-            var records = (java.util.Map<?, ?>)Reflector.getObjectField(thread, "mActivities");
-            for (Object record : records.values()) {
-                Activity activity = (Activity)Reflector.getObjectField(record, "activity");
-                if (!Boolean.TRUE.equals(Reflector.getObjectField(record, "paused"))) resumed = new WeakReference<>(activity);
-            }
-        } catch (RuntimeException unavailable) { android.util.Log.w("MiAIPlus", "Activity snapshot unavailable"); }
-        app.registerActivityLifecycleCallbacks(this);
-        IntentFilter actions = new IntentFilter(STOP);
-        receiverContext.registerReceiver(stop, actions, Context.RECEIVER_NOT_EXPORTED);
-        // Consent PendingIntents use a unique data URI so a stale action cannot turn into a later grant.
-        // Keep its scheme on a separate filter: STOP deliberately has no data URI.
-        receiverContext.registerReceiver(stop, consentFilter(), Context.RECEIVER_NOT_EXPORTED);
         // Verified against the supported host's VoiceService.processIntent(Intent): these actions start an
         // actual voice/key/headset request, unlike the UI refreshes produced by a completed tool call.
         try {
@@ -247,7 +234,7 @@ final class InteractionUi implements Application.ActivityLifecycleCallbacks {
                 if (overlayHidden && p.thisObject == overlayManager && p.getResult() instanceof WindowManager.LayoutParams params) hideWindowParams(params);
             }
         });
-        for (String method : new String[]{HostCompatibility.choose("O2", "o3"), "enableWindowTouchEvent"}) {
+        for (String method : new String[]{HostCompatibility.choose("O2", "o3", "t3"), "enableWindowTouchEvent"}) {
             HookCallback callback = new HookCallback() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     if (overlayHidden && p.thisObject == overlayManager) p.args[0] = false;
@@ -256,6 +243,23 @@ final class InteractionUi implements Application.ActivityLifecycleCallbacks {
             if (!method.equals("enableWindowTouchEvent")) Reflector.findAndHookMethod("com.xiaomi.voiceassistant.widget.s1", loader, method, boolean.class, boolean.class, callback);
             else Reflector.findAndHookMethod("com.xiaomi.voiceassistant.widget.s1", loader, method, boolean.class, callback);
         }
+    }
+    void register() {
+        // A reloaded generation does not receive already-resumed Activity callbacks again.
+        try {
+            Object thread = Reflector.callStaticMethod(Reflector.findClass("android.app.ActivityThread", null), "currentActivityThread");
+            var records = (java.util.Map<?, ?>)Reflector.getObjectField(thread, "mActivities");
+            for (Object record : records.values()) {
+                Activity activity = (Activity)Reflector.getObjectField(record, "activity");
+                if (!Boolean.TRUE.equals(Reflector.getObjectField(record, "paused"))) resumed = new WeakReference<>(activity);
+            }
+        } catch (RuntimeException unavailable) { android.util.Log.w("MiAIPlus", "Activity snapshot unavailable"); }
+        app.registerActivityLifecycleCallbacks(this);
+        lifecycleRegistered = true;
+        receiverContext.registerReceiver(stop, new IntentFilter(STOP), Context.RECEIVER_NOT_EXPORTED);
+        receiverRegistered = true;
+        // STOP carries no URI. The other actions use distinct data URIs to keep old prompts separate.
+        receiverContext.registerReceiver(stop, consentFilter(), Context.RECEIVER_NOT_EXPORTED);
     }
     private void queueReturnNavigation(Activity activity, Runnable restore) {
         View root = activity.getWindow().getDecorView();
@@ -624,7 +628,14 @@ final class InteractionUi implements Application.ActivityLifecycleCallbacks {
         main.removeCallbacksAndMessages(null);
         returnNavigations.forEach(View::removeCallbacks);
         returnNavigations.clear();
-        app.unregisterActivityLifecycleCallbacks(this); receiverContext.unregisterReceiver(stop);
+        if (lifecycleRegistered) {
+            app.unregisterActivityLifecycleCallbacks(this);
+            lifecycleRegistered = false;
+        }
+        if (receiverRegistered) {
+            receiverContext.unregisterReceiver(stop);
+            receiverRegistered = false;
+        }
         app.getSystemService(NotificationManager.class).cancel(NOTIFICATION);
         resumed.clear(); overlayManager = null; overlayRoot = null; returnIntent = null; returnToken = null; originTask = null; return null;
         });

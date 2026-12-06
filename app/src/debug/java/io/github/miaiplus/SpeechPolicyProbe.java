@@ -29,7 +29,7 @@ final class SpeechPolicyProbe {
         Class<?> state = Reflector.findClass("com.xiaomi.voiceassist.engine.context.j0", loader);
         Class<?> markerClass = Reflector.findClass(HostCompatibility.choose("e51.a0", "w51.e0"), loader);
         Object marker = Reflector.getStaticObjectField(markerClass, "a");
-        Class<?> stream = Reflector.findClass(HostCompatibility.choose("xf1.t1", "ah1.u1"), loader);
+        Class<?> stream = Reflector.findClass(HostCompatibility.choose("xf1.t1", "ah1.u1", "ah1.t1"), loader);
         List<HookCallback.Unhook> guards = new ArrayList<>();
         List<String> dialogs = new ArrayList<>();
         ThreadLocal<Boolean> owned = new ThreadLocal<>();

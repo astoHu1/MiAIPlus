@@ -194,17 +194,23 @@ public final class DiagnosticFailureTest {
         assertFalse(environment.toString().contains("private-"));
     }
 
-    @Test public void installedHostProfileIsReportedWithoutChangingActiveBindings() throws Exception {
+    @Test public void installedHostVersionAndReportedProfileAreIndependentOfActiveBindings() throws Exception {
         PackageInfo host = new PackageInfo();
         host.packageName = DiagnosticEnvironment.HOST;
-        host.versionName = "8.3.30.4420";
-        host.setLongVersionCode(508003030L);
+        host.versionName = "8.3.99.1234";
+        host.setLongVersionCode(508003099L);
         Shadows.shadowOf(context().getPackageManager()).installPackage(host);
-        boolean selectedBeforeExport = HostCompatibility.modern();
+        preferences.edit().putString("hook_status", new JSONObject().put("phase", "ready")
+            .put("profile", "modern").toString()).commit();
+        HostCompatibility.use(HostCompatibility.Profile.LEGACY);
 
         JSONObject environment = DiagnosticEnvironment.snapshot(context());
-        assertEquals("modern", environment.getJSONObject("host").getString("profile"));
-        assertEquals(selectedBeforeExport, HostCompatibility.modern());
+        JSONObject installed = environment.getJSONObject("host");
+        assertEquals("8.3.99.1234", installed.getString("versionName"));
+        assertEquals(508003099L, installed.getLong("versionCode"));
+        assertFalse(installed.has("profile"));
+        assertEquals("modern", environment.getJSONObject("hook").getJSONObject("status").getString("profile"));
+        assertFalse(HostCompatibility.modern());
     }
 
     private static Application context() { return RuntimeEnvironment.getApplication(); }

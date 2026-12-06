@@ -174,10 +174,10 @@ final class DiagnosticLogStore {
                             Up to 4 x 512 KiB are kept; older records rotate out.
 
         READ environment.json FIRST
-          host.profile        "unsupported" = this XiaoAi version is not one the module binds to; no hooks run.
+          host.versionName    Installed XiaoAi version at export time.
           hook.report         Last install report from XiaoAi. An absent or old report can mean hooks were not
                               loaded, reporting failed, or XiaoAi has not restarted; check framework and bridge.
-                              hook.status has the recorded stage/binding; it is not proof of a live hook.
+          hook.status         Profile and stage reported by the last install attempt. On rollback, check the binding.
           hook.versionSkew    true = the last recorded XiaoAi module version differs from the installed one.
           config.enabled      false = the master switch is off and XiaoAi behaves as stock.
           plugins.catalog*    Tools available at export time; XiaoAi may still hold an older cached catalog.
@@ -208,7 +208,7 @@ final class DiagnosticLogStore {
               continuation_rejected, session_close, host_control_call, prompt_wait / prompt_result.
           Any failure
               failure: stage, exception, causes, site (module Class.method, innermost first; debug builds add
-              the line), binding (the XiaoAi class, method or field that a version-pinned lookup did not find),
+              the line), binding (the XiaoAi class, method or field that the lookup did not find),
               messageRef (digest of the module's own error sentence; never the sentence itself).
               python3 scripts/diagnose_log.py <this zip> resolves messageRef to the source line.
 
