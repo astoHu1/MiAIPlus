@@ -16,11 +16,13 @@
 
 先按配置 API 地址与完整模型 ID 匹配 provider；模型内的 `provider.api`、`provider.npm` 和 `provider.shape` 覆盖顶层声明。地址规范化只处理协议／主机大小写、默认端口、末尾斜杠和兼容的末尾 `/v1`，不跨域或按模型名称猜测供应商。同一地址和 ID 若声明冲突，保守保留“模型默认”，不合并成更宽的能力集合。
 
-未知兼容网关可以使用受支持官方 provider 的完整模型 ID 回退。该回退限定为 OpenAI、DeepSeek 和 Alibaba/Qwen 的官方记录；支持相应明确命名空间，不把任意 provider 的同名模型合并。已知 provider 地址上的查找以该 provider 为准。远端未匹配时保留内置规则，不根据任意新模型名称前缀扩展能力。
+未知兼容网关可以使用受支持官方 provider 的完整模型 ID 回退：Chat／Responses 使用 OpenAI、DeepSeek 和 Alibaba/Qwen 记录，Anthropic Messages 只使用 Anthropic 记录（支持 `anthropic/` 命名空间）。已知 provider 地址以自身声明为准；Messages 将地址末尾的 `/v1/messages` 与基础地址视为同一请求路由，但不与 Chat 条目合并。
 
 `reasoning=true` 只表示模型具有推理能力，不能单独推出合法强度。`reasoning_options` 中的 `effort.values` 提供远端允许值；当前识别 `none`、`minimal`、`low`、`medium`、`high`、`xhigh` 和 `max`。空选项、未知值、未知请求形态及非文本模型不被推导为新的可调能力。
 
-远端数据只选择本地已实现的推理参数：OpenAI 兼容 Chat Completions 的 `reasoning_effort`、Responses 的 `reasoning.effort`，以及已识别 Qwen 的 `enable_thinking` 和 DeepSeek 的 `thinking` 扩展。Anthropic Messages 使用服务端默认推理设置。采样参数清理及 token 字段转换随解析出的策略一起应用。
+本地按协议把目录档位序列化为 Chat Completions 的 `reasoning_effort`、Responses 的 `reasoning.effort` 或 Anthropic Messages 的 `output_config.effort`；Qwen、DeepSeek 沿用各自的扩展字段。
+
+显式选择 **Anthropic Messages** 后，从 `@ai-sdk/anthropic` 条目的 `effort.values` 读取 `low`、`medium`、`high`、`xhigh`、`max` 中实际声明的档位，不维护 Claude 型号表。无缓存、未匹配条目或未声明合法档位时只显示「模型默认」。仅发送所选 effort，不从目录推断思考模式、工具选择或 token 上限。
 
 ## 宿主快照与日志
 

@@ -106,6 +106,44 @@ public class ModelsDevCatalogTest {
         assertEquals(List.of("default", "high"), shaped.find("https://gateway.test/v1", "future", "responses").choices());
     }
 
+    @Test public void messagesUsesProviderEffortsAndOnlyFallsBackToExactOfficialIds() throws Exception {
+        String model = "future-claude";
+        JSONObject official = new JSONObject().put("npm", "@ai-sdk/anthropic").put("models", new JSONObject()
+            .put(model, model("none", "minimal", "max", "low", "low", "unknown"))
+            .put("budget-only", new JSONObject().put("reasoning", true).put("reasoning_options",
+                new JSONArray().put(new JSONObject().put("type", "budget_tokens")))));
+        ModelsDevCatalog catalog = catalog(new JSONObject().put("anthropic", official)
+            .put("openai", provider("https://api.openai.com/v1", "@ai-sdk/openai", model, model("medium")))
+            .put("gateway", provider("https://gateway.test/v1", "@ai-sdk/openai-compatible", model, model("high"))));
+        for (String endpoint : List.of("https://api.anthropic.com/v1/messages", "https://unlisted.test/v1"))
+            assertEquals(List.of("default", "low", "max"), catalog.find(endpoint, model, "anthropic").choices());
+        assertEquals(List.of("default", "low", "max"),
+            catalog.find("https://unlisted.test", "anthropic/" + model, "anthropic").choices());
+        assertNull(catalog.find("https://unlisted.test", "other/" + model, "anthropic"));
+        assertEquals(List.of("default"), catalog.find("https://gateway.test", model, "anthropic").choices());
+        assertEquals(List.of("default"), catalog.find("https://api.anthropic.com", "budget-only", "anthropic").choices());
+        assertEquals(List.of("default", "medium"), catalog.find("https://unlisted.test", model, "chat").choices());
+    }
+
+    @Test public void fullMessagesUrlDoesNotOverwriteChatOrHideOtherModelsAtBaseAddress() throws Exception {
+        String endpoint = "https://gateway.test/v1", messages = endpoint + "/messages";
+        JSONObject base = provider(endpoint, "@ai-sdk/anthropic", "other-model", model("medium"));
+        base.getJSONObject("models").put("routed", model("xhigh").put("provider", new JSONObject().put("api", messages)));
+        JSONObject source = new JSONObject()
+            .put("chat", provider(endpoint, "@ai-sdk/openai-compatible", "shared", model("low")))
+            .put("messages", provider(messages, "@ai-sdk/anthropic", "shared", model("max")))
+            .put("anthropic-gateway", base);
+        ModelsDevCatalog catalog = catalog(source);
+        assertEquals(List.of("default", "low"), catalog.find(endpoint, "shared", "chat").choices());
+        for (String spelling : List.of("https://gateway.test", endpoint, messages)) {
+            assertEquals(List.of("default", "max"), catalog.find(spelling, "shared", "anthropic").choices());
+            assertEquals(List.of("default", "medium"), catalog.find(spelling, "other-model", "anthropic").choices());
+            assertEquals(List.of("default", "xhigh"), catalog.find(spelling, "routed", "anthropic").choices());
+        }
+        source.put("conflict", provider(endpoint, "@ai-sdk/anthropic", "shared", model("high")));
+        assertEquals(List.of("default"), catalog(source).find(messages, "shared", "anthropic").choices());
+    }
+
     @Test public void booleanReasoningNeverInventsEffortsAndUnknownValuesAreIgnored() throws Exception {
         JSONObject models = new JSONObject().put("fixed", new JSONObject().put("reasoning", true))
             .put("disabled", model("high").put("reasoning", false))

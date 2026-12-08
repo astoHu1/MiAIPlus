@@ -10,6 +10,8 @@ import org.json.JSONTokener;
 
 /** Explicit model capabilities, not a universal effort list for every compatible gateway. */
 public final class ReasoningPolicy {
+    static final List<String> ANTHROPIC_EFFORTS = List.of("default", "low", "medium", "high", "xhigh", "max");
+
     private ReasoningPolicy() {}
     private static boolean named(String model, String name) {
         return model.equals(name) || model.matches(java.util.regex.Pattern.quote(name) + "-\\d{4}-\\d{2}-\\d{2}");
@@ -99,10 +101,11 @@ public final class ReasoningPolicy {
                 || choices.stream().anyMatch(java.util.Objects::isNull)
                 || new java.util.HashSet<>(choices).size() != choices.size())
                 throw new IllegalArgumentException("Invalid reasoning choices");
-            if (wire == null || !List.of("default", "standard", "qwen", "deepseek").contains(wire))
+            if (wire == null || !List.of("default", "standard", "qwen", "deepseek", "anthropic").contains(wire))
                 throw new IllegalArgumentException("Invalid reasoning wire format");
             List<String> allowed = "qwen".equals(wire) ? List.of("default", "off", "on")
                 : "default".equals(wire) ? List.of("default")
+                : "anthropic".equals(wire) ? ANTHROPIC_EFFORTS
                 : List.of("default", "none", "minimal", "low", "medium", "high", "xhigh", "max");
             if (!allowed.containsAll(choices) || completionTokens && !("standard".equals(wire) || "default".equals(wire)))
                 throw new IllegalArgumentException("Unsupported reasoning contract");
@@ -139,6 +142,12 @@ public final class ReasoningPolicy {
             body.remove("enable_thinking"); body.remove("thinking"); body.remove("thinking_budget");
             body.remove("reasoning_effort"); body.remove("reasoning");
             String effort = normalize(selection);
+            if ("anthropic".equals(api)) {
+                if ("anthropic".equals(wire) && !"default".equals(effort))
+                    body.put("output_config", new JSONObject().put("effort", effort));
+                return;
+            }
+            if ("anthropic".equals(wire)) return;
             if (effort.equals("default")) { /* Use the provider default. */ }
             else if ("qwen".equals(wire)) {
                 if ("chat".equals(api)) body.put("enable_thinking", effort.equals("on"));
