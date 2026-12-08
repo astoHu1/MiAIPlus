@@ -34,7 +34,39 @@ public class ReasoningPolicyTest {
             assertEquals(java.util.List.of("default"), ReasoningPolicy.choices(model, "chat"));
         assertEquals(java.util.List.of("default"), ReasoningPolicy.choices("qwen3.8-max", "responses"));
     }
-    @Test public void builtinApplyUsesProviderWireFormatOmitsDefaultsAndIgnoresAnthropic() throws Exception {
+    @Test public void messagesPlanRetainsCatalogEffortAcrossIpc() throws Exception {
+        String endpoint = "https://api.anthropic.com/v1", model = "future-claude", api = "anthropic";
+        assertEquals(List.of("default"), ReasoningPolicy.plan(endpoint, model, api).choices());
+        ModelsDevCatalog.publish(ModelsDevCatalog.parse("""
+            {"anthropic":{"npm":"@ai-sdk/anthropic","models":{"future-claude":{"reasoning":true,
+              "reasoning_options":[{"type":"effort","values":["low","xhigh"]}]}}}}
+            """));
+        Config config = new Config(Map.of("endpoint", endpoint, "model", model, "api", api,
+            ReasoningPolicy.preferenceKey(endpoint, model, api), "xhigh"));
+        assertEquals("xhigh", config.reasoning);
+        Bundle bundle = new Bundle();
+        bundle.putString("endpoint", endpoint);
+        bundle.putString("model", model);
+        bundle.putString("api", api);
+        ReasoningSettings.attach(bundle, config);
+        ModelsDevCatalog.publish(null);
+        ReasoningPolicy.Plan received = ReasoningSettings.plan(bundle);
+        assertEquals(List.of("default", "low", "xhigh"), received.choices());
+        assertEquals(config.reasoningPolicy, received);
+        assertEquals(received, ReasoningPolicy.Plan.decode(received.encode()));
+        assertThrows(IllegalArgumentException.class,
+            () -> new ReasoningPolicy.Plan(List.of("default", "none"), "anthropic", false, false));
+        JSONObject body = new JSONObject();
+        received.apply(body, model, api, config.reasoning);
+        assertEquals("xhigh", body.getJSONObject("output_config").getString("effort"));
+        for (String otherApi : List.of("chat", "responses")) {
+            JSONObject otherBody = new JSONObject();
+            received.apply(otherBody, model, otherApi, "xhigh");
+            assertEquals(0, otherBody.length());
+        }
+    }
+
+    @Test public void builtinApplyUsesProviderWireFormatAndOmitsUnsupportedEffort() throws Exception {
         JSONObject response = new JSONObject("{\"enable_thinking\":false,\"reasoning_effort\":\"low\",\"temperature\":0}");
         ReasoningPolicy.apply(response, "gpt-6.1-sol", "responses", "max");
         assertEquals("max", response.getJSONObject("reasoning").getString("effort"));

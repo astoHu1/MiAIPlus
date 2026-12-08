@@ -97,6 +97,45 @@ public class AnthropicProtocolTest {
         assertEquals(original, chat.toString());
     }
 
+    @Test public void catalogEffortReachesMessagesWithoutChangingThinkingModeOrTools() throws Exception {
+        JSONObject chat = new JSONObject("""
+            {"model":"future-claude","max_tokens":2048,"stream":true,"messages":[{"role":"user","content":"lookup"}],
+             "tools":[{"type":"function","function":{"name":"lookup"}}],"tool_choice":"required"}
+            """);
+        var plan = new ReasoningPolicy.Plan(List.of("default", "max"), "anthropic", false, false);
+        JSONObject body = AnthropicProtocol.request(chat);
+        plan.apply(body, "future-claude", "anthropic", "max");
+        assertTrue(body.getBoolean("stream"));
+        assertEquals("max", body.getJSONObject("output_config").getString("effort"));
+        assertFalse(body.has("thinking"));
+        assertFalse(body.has("reasoning_effort"));
+        assertEquals(2048, body.getInt("max_tokens"));
+        assertEquals("lookup", body.getJSONArray("tools").getJSONObject(0).getString("name"));
+        assertEquals("any", body.getJSONObject("tool_choice").getString("type"));
+        assertTrue(body.getJSONObject("tool_choice").getBoolean("disable_parallel_tool_use"));
+
+        chat.put("stream", false).put("tool_choice", new JSONObject("""
+            {"type":"function","function":{"name":"lookup"}}
+            """));
+        for (String effort : List.of("default", "none")) {
+            JSONObject defaults = AnthropicProtocol.request(chat);
+            plan.apply(defaults, "future-claude", "anthropic", effort);
+            assertFalse(defaults.has("output_config"));
+            assertFalse(defaults.has("thinking"));
+            assertEquals("tool", defaults.getJSONObject("tool_choice").getString("type"));
+        }
+        JSONObject named = AnthropicProtocol.request(chat);
+        plan.apply(named, "future-claude", "anthropic", "max");
+        assertFalse(named.getBoolean("stream"));
+        JSONObject choice = named.getJSONObject("tool_choice");
+        assertEquals("tool", choice.getString("type"));
+        assertEquals("lookup", choice.getString("name"));
+        chat.put("tool_choice", "none");
+        JSONObject noTools = AnthropicProtocol.request(chat);
+        plan.apply(noTools, "future-claude", "anthropic", "max");
+        assertEquals("none", noTools.getJSONObject("tool_choice").getString("type"));
+    }
+
     @Test public void preservesSignedHistoryWithoutExposingItInTheNativeCompletion() throws Exception {
         JSONObject response = new JSONObject("""
             {"id":"msg_fixture","type":"message","role":"assistant","model":"fixture-model",
