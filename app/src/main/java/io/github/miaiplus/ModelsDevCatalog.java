@@ -19,7 +19,7 @@ final class ModelsDevCatalog {
     private static final int MAX_MODELS = 50_000;
     private static final List<String> EFFORTS = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max");
     private static final String ANTHROPIC_ADAPTER = "@ai-sdk/anthropic";
-    private static final Set<String> OFFICIAL_PROVIDERS = Set.of("openai", "deepseek", "alibaba", "anthropic");
+    private static final Set<String> REFERENCE_PROVIDERS = Set.of("openai", "deepseek", "alibaba", "anthropic");
     private static final ReasoningPolicy.Plan DEFAULT = new ReasoningPolicy.Plan(List.of("default"), "default", false, false);
     private static final Capability NO_EFFORT = new Capability(DEFAULT, DEFAULT, DEFAULT);
     private static volatile ModelsDevCatalog snapshot;
@@ -71,12 +71,7 @@ final class ModelsDevCatalog {
             JSONObject provider = root.getJSONObject(providerId);
             JSONObject entries = provider.getJSONObject("models");
             String providerNpm = provider.optString("npm");
-            String officialBase = switch (providerId) {
-                case "openai" -> "https://api.openai.com/v1";
-                case "anthropic" -> "https://api.anthropic.com/v1";
-                default -> "";
-            };
-            String base = endpoint(provider.optString("api", officialBase));
+            String base = endpoint(provider.optString("api", "openai".equals(providerId) ? "https://api.openai.com/v1" : ""));
             for (java.util.Iterator<String> ids = entries.keys(); ids.hasNext();) {
                 String modelId = ids.next();
                 if (++models > MAX_MODELS) throw new IllegalArgumentException("Catalog models");
@@ -101,7 +96,7 @@ final class ModelsDevCatalog {
                     put(messagesEndpoints, messagesBase, modelId, NO_EFFORT);
                 if (ANTHROPIC_ADAPTER.equals(npm) && !messagesAddress.isEmpty())
                     put(messagesEndpoints, messagesAddress, modelId, capability);
-                if (OFFICIAL_PROVIDERS.contains(providerId))
+                if (REFERENCE_PROVIDERS.contains(providerId))
                     originals.computeIfAbsent(providerId, ignored -> new HashMap<>()).put(modelId, capability);
             }
         }
@@ -158,7 +153,7 @@ final class ModelsDevCatalog {
             return found == null ? null : found.messages();
         }
         if (endpoints.containsKey(base) || endpoints.containsKey(base + "/v1/messages")) return DEFAULT;
-        // Unknown Messages gateways may inherit only the official Anthropic contract for an exact ID.
+        // Unknown Messages endpoints use the Anthropic catalog entry for the exact model ID.
         if (id.startsWith("anthropic/")) id = id.substring("anthropic/".length());
         Capability found = originals.getOrDefault("anthropic", Map.of()).get(id);
         return found == null ? null : found.messages();
