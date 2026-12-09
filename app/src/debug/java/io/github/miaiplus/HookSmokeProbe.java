@@ -621,7 +621,7 @@ public final class HookSmokeProbe {
         throw new AssertionError("stock mode getter missing");
     }
     private static String transportFailures(ClassLoader loader) throws Exception {
-        for (String api : List.of("chat", "responses", "anthropic")) {
+        for (String api : List.of("chat", "responses", "anthropic", "gemini")) {
             for (String mode : List.of("reset", "cancel", "invalid")) {
                 io.github.miaiplus.hook.Hooks.log("MiAIPlus transport fixture: " + api + " " + mode);
                 try (var server = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
@@ -664,7 +664,7 @@ public final class HookSmokeProbe {
                 }
             }
         }
-        return "PROBE PASS: real native async OkHttp handles reflected cancellation, disconnect and malformed payload for Chat, Responses and Anthropic without process crash";
+        return "PROBE PASS: real native async OkHttp handles reflected cancellation, disconnect and malformed payload for Chat, Responses, Anthropic and Gemini without process crash";
     }
     private static Object invoke(Object object, String method, Object... args) { return Reflector.callMethod(object, method, args); }
     private static Object message(ClassLoader loader, String role, String text, String callId) {

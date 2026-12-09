@@ -68,13 +68,16 @@ final class NativeResponsesAdapter {
         Reflector.callMethod(Reflector.callMethod(request, "body"), "writeTo", buffer);
         JSONObject chat = new JSONObject((String)Reflector.callMethod(buffer, "readUtf8"));
         String model = chat.getString("model");
-        boolean anthropic = "anthropic".equals(api);
-        boolean convert = anthropic || "responses".equals(api);
+        boolean anthropic = "anthropic".equals(api), gemini = "gemini".equals(api);
+        boolean convert = anthropic || gemini || "responses".equals(api);
+        // Gemini carries the streaming mode in its URL, not the body.
+        boolean stream = chat.optBoolean("stream");
         String replayIdentity = api + "\n" + url + "\n" + model;
-        if (convert) restore(chat, replayIdentity, anthropic);
+        if (convert) restore(chat, replayIdentity, api);
         JSONObject body = switch (api) {
             case "responses" -> ModelProtocol.request(chat);
             case "anthropic" -> AnthropicProtocol.request(chat);
+            case "gemini" -> GeminiProtocol.request(chat);
             default -> chat;
         };
         (policy == null ? ReasoningPolicy.builtin(model, api) : policy).apply(body, model, api, reasoning);
@@ -87,13 +90,14 @@ final class NativeResponsesAdapter {
             Reflector.callMethod(builder, "header", ModelHeaders.SESSION, java.util.UUID.randomUUID().toString());
         if (convert) {
             String endpoint = url.substring(0, url.length() - "/chat/completions".length());
-            Reflector.callMethod(builder, "url", ModelProtocol.url(endpoint, api));
+            Reflector.callMethod(builder, "url", ModelProtocol.url(endpoint, api, model, stream));
         }
-        if (anthropic) {
+        if (anthropic || gemini) {
             String authorization = (String)Reflector.callMethod(request, "header", "Authorization");
             String key = authorization != null && authorization.startsWith("Bearer ") ? authorization.substring(7) : "";
             Reflector.callMethod(builder, "removeHeader", "Authorization");
             Reflector.callMethod(builder, "removeHeader", "x-api-key");
+            Reflector.callMethod(builder, "removeHeader", "x-goog-api-key");
             for (var header : ModelHeaders.provider(api, key).entrySet())
                 Reflector.callMethod(builder, "header", header.getKey(), header.getValue());
         }
@@ -105,7 +109,7 @@ final class NativeResponsesAdapter {
         try {
             // Headers received; a streamed body follows. A non-2xx status is all XiaoAi turns into its own sentence.
             PhoneUseLog.event("model_http_response", "code", Reflector.callMethod(response, "code"), "api", api,
-                "transport", "native_external", "stream", body.optBoolean("stream"),
+                "transport", "native_external", "stream", stream,
                 "durationMs", android.os.SystemClock.elapsedRealtime() - sent);
         } catch (RuntimeException unavailable) { PhoneUseLog.failure("native_transport_status", unavailable); }
         if (!convert || !Boolean.TRUE.equals(Reflector.callMethod(response, "isSuccessful")))
@@ -115,10 +119,11 @@ final class NativeResponsesAdapter {
         try {
             InputStream input = (InputStream)Reflector.callMethod(originalBody, "byteStream");
             Object replacement;
-            if (body.optBoolean("stream")) {
+            if (stream) {
                 InputStream translated = track(anthropic
-                    ? new AnthropicStream(input, result -> remember(replayIdentity, result, true))
-                    : new ResponsesStream(input, result -> remember(replayIdentity, result, false)));
+                    ? new AnthropicStream(input, result -> remember(replayIdentity, result, api))
+                    : gemini ? new GeminiStream(input, result -> remember(replayIdentity, result, api))
+                    : new ResponsesStream(input, result -> remember(replayIdentity, result, api)));
                 pending = translated;
                 Object source = Reflector.callStaticMethod(type("zg2.l0"), "source", translated);
                 Object buffered = Reflector.callStaticMethod(type("zg2.l0"), "buffer", source);
@@ -134,15 +139,16 @@ final class NativeResponsesAdapter {
                     }
                     result = new JSONObject(out.toString(java.nio.charset.StandardCharsets.UTF_8.name()));
                 }
-                JSONObject completion = anthropic ? AnthropicProtocol.completion(result) : ModelProtocol.completion(result);
-                remember(replayIdentity, result, anthropic);
+                JSONObject completion = anthropic ? AnthropicProtocol.completion(result)
+                    : gemini ? GeminiProtocol.completion(result) : ModelProtocol.completion(result);
+                remember(replayIdentity, result, api);
                 replacement = Reflector.callStaticMethod(type("gg2.i0"), "create", jsonType(), completion.toString());
             }
             Object responseBuilder = Reflector.callMethod(response, "newBuilder");
             Reflector.callMethod(responseBuilder, "body", replacement);
             Reflector.callMethod(responseBuilder, "removeHeader", "Content-Length");
             Reflector.callMethod(responseBuilder, "removeHeader", "Content-Encoding");
-            Reflector.callMethod(responseBuilder, "header", "Content-Type", body.optBoolean("stream") ? "text/event-stream" : "application/json");
+            Reflector.callMethod(responseBuilder, "header", "Content-Type", stream ? "text/event-stream" : "application/json");
             return Reflector.callMethod(responseBuilder, "build");
         } catch (Throwable failure) {
             if (pending != null) try { pending.close(); } catch (java.io.IOException ignored) { }
@@ -194,10 +200,27 @@ final class NativeResponsesAdapter {
         }
         return ids.length() == 1 ? null : ids.toString();
     }
-    private static synchronized void remember(String identity, JSONObject response, boolean anthropic) {
+    private static String history(String api) {
+        return switch (api) {
+            case "anthropic" -> AnthropicProtocol.HISTORY;
+            case "gemini" -> GeminiProtocol.HISTORY;
+            default -> "_responses_output";
+        };
+    }
+    private static synchronized void remember(String identity, JSONObject response, String api) {
         try {
-            JSONArray output = response.getJSONArray(anthropic ? "content" : "output");
-            String key = key(identity, output, false, anthropic), value = output.toString();
+            boolean anthropic = "anthropic".equals(api);
+            String key;
+            JSONArray output;
+            if ("gemini".equals(api)) {
+                // Gemini parts are keyed through the same chat-shaped calls the host stores.
+                output = GeminiProtocol.outputParts(response);
+                key = key(identity, GeminiProtocol.toolCalls(output, response.optString("responseId", "")), true, false);
+            } else {
+                output = response.getJSONArray(anthropic ? "content" : "output");
+                key = key(identity, output, false, anthropic);
+            }
+            String value = output.toString();
             if (key == null || key.length() + value.length() > 1_000_000) return;
             String previous = outputs.put(key, value);
             cachedCharacters += value.length() - (previous == null ? 0 : previous.length()) + (previous == null ? key.length() : 0);
@@ -207,14 +230,15 @@ final class NativeResponsesAdapter {
             }
         } catch (Exception invalid) { /* Missing optional replay must not alter a completed response. */ }
     }
-    private static synchronized void restore(JSONObject chat, String identity, boolean anthropic) throws Exception {
+    private static synchronized void restore(JSONObject chat, String identity, String api) throws Exception {
+        boolean anthropic = "anthropic".equals(api);
         JSONArray messages = chat.getJSONArray("messages");
         for (int i = 0; i < messages.length(); i++) {
             JSONObject message = messages.getJSONObject(i);
             JSONArray calls = message.optJSONArray("tool_calls");
             if (calls == null || !"assistant".equals(message.optString("role"))) continue;
             String value = outputs.get(key(identity, calls, true, anthropic));
-            if (value != null) message.put(anthropic ? AnthropicProtocol.HISTORY : "_responses_output", new JSONArray(value));
+            if (value != null) message.put(history(api), new JSONArray(value));
         }
     }
 }

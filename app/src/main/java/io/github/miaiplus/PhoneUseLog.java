@@ -347,6 +347,7 @@ final class PhoneUseLog {
             String requestRef = android.os.Process.myPid() + "-" + requests.incrementAndGet();
             JSONArray messages = body.optJSONArray("messages");
             if (messages == null) messages = body.optJSONArray("input");
+            if (messages == null) messages = body.optJSONArray("contents");
             RequestCounts counts = new RequestCounts();
             counts.text("system", body.opt("instructions"));
             if (messages == null) counts.text("user", body.opt("input"));

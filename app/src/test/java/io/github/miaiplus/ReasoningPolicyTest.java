@@ -34,15 +34,16 @@ public class ReasoningPolicyTest {
             assertEquals(java.util.List.of("default"), ReasoningPolicy.choices(model, "chat"));
         assertEquals(java.util.List.of("default"), ReasoningPolicy.choices("qwen3.8-max", "responses"));
     }
-    @Test public void messagesPlanRetainsCatalogEffortAcrossIpc() throws Exception {
-        String endpoint = "https://api.anthropic.com/v1", model = "future-claude", api = "anthropic";
+    @Test public void autoClaudeUsesMessagesCatalogEffortAndRetainsItAcrossIpc() throws Exception {
+        String endpoint = "https://api.anthropic.com/v1", model = "claude-future", api = "anthropic";
         assertEquals(List.of("default"), ReasoningPolicy.plan(endpoint, model, api).choices());
         ModelsDevCatalog.publish(ModelsDevCatalog.parse("""
-            {"anthropic":{"npm":"@ai-sdk/anthropic","models":{"future-claude":{"reasoning":true,
+            {"anthropic":{"npm":"@ai-sdk/anthropic","models":{"claude-future":{"reasoning":true,
               "reasoning_options":[{"type":"effort","values":["low","xhigh"]}]}}}}
             """));
-        Config config = new Config(Map.of("endpoint", endpoint, "model", model, "api", api,
+        Config config = new Config(Map.of("endpoint", endpoint, "model", model, "api", "auto",
             ReasoningPolicy.preferenceKey(endpoint, model, api), "xhigh"));
+        assertEquals(api, config.api);
         assertEquals("xhigh", config.reasoning);
         Bundle bundle = new Bundle();
         bundle.putString("endpoint", endpoint);
@@ -105,6 +106,51 @@ public class ReasoningPolicyTest {
         assertFalse(anthropic.has("reasoning_effort"));
         assertEquals(1024, anthropic.getInt("max_tokens"));
     }
+    @Test public void geminiChoicesFollowKnownModelTiersAndLeaveUnknownAliasesAtDefault() {
+        assertEquals(List.of("default", "low", "medium", "high", "xhigh"),
+            ReasoningPolicy.choices("models/gemini-4-neon", "gemini"));
+        assertEquals(List.of("default", "low", "medium", "high"),
+            ReasoningPolicy.choices("gemini-4-carbon", "gemini"));
+        assertEquals(List.of("default", "minimal", "low", "medium", "high"),
+            ReasoningPolicy.choices("gemini-3.6-flash", "gemini"));
+        assertEquals(List.of("default", "low", "high"), ReasoningPolicy.choices("gemini-3-pro-preview", "gemini"));
+        assertEquals(List.of("default"), ReasoningPolicy.choices("gemini-4-fixture", "gemini"));
+        assertEquals(List.of("default"), ReasoningPolicy.choices("gemini-4-neon", "chat"));
+    }
+
+    @Test public void nativeGeminiBypassesChatCatalogAndAppliesDecodedThinkingLevelOnlyToGemini() throws Exception {
+        String endpoint = "https://gateway.test/v1", model = "gemini-4-hydrogen";
+        ModelsDevCatalog.publish(ModelsDevCatalog.parse("""
+            {"gateway":{"api":"https://gateway.test/v1","npm":"@ai-sdk/openai-compatible","models":{
+              "gemini-4-hydrogen":{"reasoning":true,"reasoning_options":[{"type":"effort","values":["max"]}]}}}}
+            """));
+        assertEquals(List.of("default", "max"), ReasoningPolicy.plan(endpoint, model, "chat").choices());
+        var plan = ReasoningPolicy.plan(endpoint, model, "gemini");
+        assertEquals(ReasoningPolicy.builtin(model, "gemini"), plan);
+        assertEquals("gemini", new JSONObject(plan.encode()).getString("wire"));
+        var received = ReasoningPolicy.Plan.decode(plan.encode());
+        assertEquals(plan, received);
+        assertEquals("default", received.normalize("max"));
+
+        JSONObject body = new JSONObject("""
+            {"generationConfig":{"responseMimeType":"application/json"},"reasoning_effort":"low","enable_thinking":true}
+            """);
+        received.apply(body, model, "gemini", "xhigh");
+        JSONObject generation = body.getJSONObject("generationConfig");
+        assertEquals("application/json", generation.getString("responseMimeType"));
+        assertEquals("xhigh", generation.getJSONObject("thinkingConfig").getString("thinkingLevel"));
+        assertFalse(body.has("reasoning_effort"));
+        assertFalse(body.has("enable_thinking"));
+        for (String api : List.of("chat", "responses", "anthropic")) {
+            JSONObject other = new JSONObject();
+            received.apply(other, model, api, "xhigh");
+            assertEquals(api, 0, other.length());
+        }
+        JSONObject useDefault = new JSONObject();
+        received.apply(useDefault, model, "gemini", "default");
+        assertFalse(useDefault.has("generationConfig"));
+    }
+
     @Test public void persistenceIsScopedToEndpointModelAndApi() {
         String key = ReasoningPolicy.preferenceKey("https://example.test/v1", "gpt-6.1-sol", "responses");
         assertEquals(key, ReasoningPolicy.preferenceKey("https://example.test/v1/", "gpt-6.1-sol", "responses"));

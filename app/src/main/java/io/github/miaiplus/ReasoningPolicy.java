@@ -11,6 +11,7 @@ import org.json.JSONTokener;
 /** Explicit model capabilities, not a universal effort list for every compatible gateway. */
 public final class ReasoningPolicy {
     static final List<String> ANTHROPIC_EFFORTS = List.of("default", "low", "medium", "high", "xhigh", "max");
+    static final List<String> GEMINI_LEVELS = List.of("default", "minimal", "low", "medium", "high", "xhigh");
 
     private ReasoningPolicy() {}
     private static boolean named(String model, String name) {
@@ -27,13 +28,15 @@ public final class ReasoningPolicy {
         return builtin(model, api).choices();
     }
     public static Plan plan(String endpoint, String model, String api) {
+        // models.dev has no generateContent thinkingLevel contract; its Chat entries must not replace this one.
+        if ("gemini".equals(api)) return builtin(model, api);
         Plan remote = ModelsDevCatalog.resolve(endpoint, model, api);
         return remote != null ? remote : builtin(model, api);
     }
     public static Plan builtin(String model, String api) {
         List<String> choices = builtinChoices(model, api);
         String m = canonical(model);
-        String wire = choices.size() == 1 ? "default" : qwenHybrid(m) ? "qwen"
+        String wire = choices.size() == 1 ? "default" : "gemini".equals(api) ? "gemini" : qwenHybrid(m) ? "qwen"
             : named(m, "deepseek-flash") && "chat".equals(api) ? "deepseek" : "standard";
         boolean stripSampling = choices.size() > 1 && (m.startsWith("gpt-") || m.startsWith("deepseek-"));
         return new Plan(choices, wire, stripSampling, stripSampling && m.startsWith("gpt-"));
@@ -41,6 +44,7 @@ public final class ReasoningPolicy {
     private static List<String> builtinChoices(String model, String api) {
         if ("anthropic".equals(api)) return List.of("default");
         String m = canonical(model);
+        if ("gemini".equals(api)) return geminiLevels(m.substring(m.lastIndexOf('/') + 1));
         if (named(m, "gpt-6.1-sol") || named(m, "gpt-6-astra"))
             return List.of("default", "low", "medium", "high", "xhigh", "max");
         if (named(m, "gpt-6-sol") || named(m, "gpt-6-luna") || named(m, "gpt-5.6-sol"))
@@ -53,6 +57,18 @@ public final class ReasoningPolicy {
         if (named(m, "deepseek-flash")) return List.of("default", "none", "low", "high", "max");
         // enable_thinking is a Chat Completions extension, not a standard Responses field.
         if ("chat".equals(api) && qwenHybrid(m)) return List.of("default", "off", "on");
+        return List.of("default");
+    }
+    /** Documented generateContent thinkingLevel values; thinking cannot be disabled on Gemini 4. */
+    private static List<String> geminiLevels(String m) {
+        if (List.of("gemini-4-neon", "gemini-4-hydrogen").contains(m))
+            return List.of("default", "low", "medium", "high", "xhigh");
+        if (List.of("gemini-4-carbon", "gemini-4-argon", "gemini-4-argon-cyber-permissive",
+            "gemini-3.8-flash", "gemini-3.1-pro-preview").contains(m))
+            return List.of("default", "low", "medium", "high");
+        if (List.of("gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview").contains(m))
+            return List.of("default", "minimal", "low", "medium", "high");
+        if (m.equals("gemini-3-pro-preview")) return List.of("default", "low", "high");
         return List.of("default");
     }
     private static boolean qwenHybrid(String model) {
@@ -101,11 +117,12 @@ public final class ReasoningPolicy {
                 || choices.stream().anyMatch(java.util.Objects::isNull)
                 || new java.util.HashSet<>(choices).size() != choices.size())
                 throw new IllegalArgumentException("Invalid reasoning choices");
-            if (wire == null || !List.of("default", "standard", "qwen", "deepseek", "anthropic").contains(wire))
+            if (wire == null || !List.of("default", "standard", "qwen", "deepseek", "anthropic", "gemini").contains(wire))
                 throw new IllegalArgumentException("Invalid reasoning wire format");
             List<String> allowed = "qwen".equals(wire) ? List.of("default", "off", "on")
                 : "default".equals(wire) ? List.of("default")
                 : "anthropic".equals(wire) ? ANTHROPIC_EFFORTS
+                : "gemini".equals(wire) ? GEMINI_LEVELS
                 : List.of("default", "none", "minimal", "low", "medium", "high", "xhigh", "max");
             if (!allowed.containsAll(choices) || completionTokens && !("standard".equals(wire) || "default".equals(wire)))
                 throw new IllegalArgumentException("Unsupported reasoning contract");
@@ -147,7 +164,15 @@ public final class ReasoningPolicy {
                     body.put("output_config", new JSONObject().put("effort", effort));
                 return;
             }
-            if ("anthropic".equals(wire)) return;
+            if ("gemini".equals(api)) {
+                if ("gemini".equals(wire) && !"default".equals(effort)) {
+                    JSONObject generation = body.optJSONObject("generationConfig");
+                    if (generation == null) body.put("generationConfig", generation = new JSONObject());
+                    generation.put("thinkingConfig", new JSONObject().put("thinkingLevel", effort));
+                }
+                return;
+            }
+            if ("anthropic".equals(wire) || "gemini".equals(wire)) return;
             if (effort.equals("default")) { /* Use the provider default. */ }
             else if ("qwen".equals(wire)) {
                 if ("chat".equals(api)) body.put("enable_thinking", effort.equals("on"));

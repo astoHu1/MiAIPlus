@@ -15,11 +15,44 @@ public final class ModelClient {
     }
     public static String[] listModels(String endpoint, String key, String api) throws Exception {
         String base = Config.validateEndpoint(endpoint);
+        if ("gemini".equals(api)) return listGeminiModels(GeminiProtocol.base(base), key);
         if ("anthropic".equals(api)) {
             String messages = ModelProtocol.url(base, api);
             base = messages.substring(0, messages.length() - "/messages".length());
         }
-        HttpURLConnection c = (HttpURLConnection)new URL(base + "/models").openConnection();
+        JSONArray data = getJson(base + "/models", api, key).getJSONArray("data");
+        java.util.List<String> models = new java.util.ArrayList<>();
+        for (int i = 0; i < data.length(); i++) models.add(data.getJSONObject(i).getString("id"));
+        if (models.isEmpty()) throw new IllegalStateException("模型列表为空");
+        return models.toArray(new String[0]);
+    }
+    /** Gemini pages its catalog and also lists embedding-only models; keep generateContent models. */
+    private static String[] listGeminiModels(String base, String key) throws Exception {
+        java.util.List<String> models = new java.util.ArrayList<>();
+        String token = "";
+        for (int page = 0; page < 10; page++) {
+            String url = base + "/models?pageSize=1000"
+                + (token.isEmpty() ? "" : "&pageToken=" + java.net.URLEncoder.encode(token, "UTF-8"));
+            JSONObject result = getJson(url, "gemini", key);
+            JSONArray data = result.optJSONArray("models");
+            if (data != null) for (int i = 0; i < data.length(); i++) {
+                JSONObject model = data.getJSONObject(i);
+                JSONArray methods = model.optJSONArray("supportedGenerationMethods");
+                boolean generates = methods == null;
+                if (methods != null) for (int j = 0; j < methods.length(); j++)
+                    generates |= "generateContent".equals(methods.optString(j));
+                if (!generates) continue;
+                String name = model.getString("name");
+                models.add(name.startsWith("models/") ? name.substring("models/".length()) : name);
+            }
+            token = result.optString("nextPageToken", "");
+            if (token.isEmpty()) break;
+        }
+        if (models.isEmpty()) throw new IllegalStateException("模型列表为空");
+        return models.toArray(new String[0]);
+    }
+    private static JSONObject getJson(String url, String api, String key) throws Exception {
+        HttpURLConnection c = (HttpURLConnection)new URL(url).openConnection();
         try {
             c.setInstanceFollowRedirects(false); c.setConnectTimeout(10000); c.setReadTimeout(15000);
             ModelHeaders.provider(api, key).forEach(c::setRequestProperty);
@@ -31,11 +64,7 @@ public final class ModelClient {
                     if (out.size() + n > 2_000_000) throw new IllegalStateException("模型列表过大");
                     out.write(buffer, 0, n);
                 }
-                JSONArray data = new JSONObject(out.toString(StandardCharsets.UTF_8.name())).getJSONArray("data");
-                java.util.List<String> models = new java.util.ArrayList<>();
-                for (int i = 0; i < data.length(); i++) models.add(data.getJSONObject(i).getString("id"));
-                if (models.isEmpty()) throw new IllegalStateException("模型列表为空");
-                return models.toArray(new String[0]);
+                return new JSONObject(out.toString(StandardCharsets.UTF_8.name()));
             }
         } finally { c.disconnect(); }
     }
@@ -49,6 +78,7 @@ public final class ModelClient {
         if (tools != null) body.put("tools", tools).put("tool_choice", "required").put("parallel_tool_calls", false);
         if ("responses".equals(config.api)) body = ModelProtocol.request(body.put("max_tokens", 16384));
         else if ("anthropic".equals(config.api)) body = AnthropicProtocol.request(body);
+        else if ("gemini".equals(config.api)) body = GeminiProtocol.request(body);
         config.reasoningPolicy.apply(body, config.model, config.api, config.reasoning);
         HttpURLConnection c = (HttpURLConnection) new URL(config.completionsUrl()).openConnection();
         run.connection = c;
@@ -83,6 +113,7 @@ public final class ModelClient {
             return switch (config.api) {
                 case "responses" -> ModelProtocol.message(result);
                 case "anthropic" -> AnthropicProtocol.message(result);
+                case "gemini" -> GeminiProtocol.message(result);
                 default -> result.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
             };
         } finally { run.connection = null; c.disconnect(); }

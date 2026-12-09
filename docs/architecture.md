@@ -9,7 +9,7 @@ flowchart TD
   U[用户在小爱提出请求] --> D[原生 OSBot Agent / 历史 / 工具调度]
   D <--> M{统一模型入口}
   M <--> O[默认官方模型]
-  M <--> X[可选外部 OpenAI 兼容或 Anthropic Messages 模型]
+  M <--> X[可选外部模型]
   D --> T[原搜索 / 设置 / 米家等工具]
   D --> C[voiceassist__controlApp Hook]
   C --> P{控屏模式}
@@ -80,7 +80,7 @@ Provider 在创建任务或收起界面前校验续调的会话、UID、期限�
 
 `ReasoningPolicy` 结合内置规则与 models.dev 的不可变能力快照提供合法档位。模块进程从固定 HTTPS 地址后台更新并原子缓存目录，优先按 provider 地址及完整模型 ID 匹配，只选择本地已实现的请求字段；未知名称保持默认。配置 IPC 将策略与 endpoint/model/api 身份绑定，宿主不直接联网读取目录。冷启动异步载入完成前使用内置策略；目录更新只影响后续配置读取和新请求，已有请求与独立任务保留捕获的 `Plan`。缓存周期、匹配及协议边界见 [models.dev 推理能力缓存](models-dev.md)。
 
-独立 `ModelClient` 与原生隔离客户端均在最终线上请求阶段注入参数；Responses 用 `reasoning.effort`，Chat 使用已确认的标准或服务扩展字段。隔离客户端按协议、档位及策略缓存，每次新建请求按当时配置快照取得客户端，不在协程异步发送期间读取共享线程局部状态；客户端资源由既有热重载生命周期释放。清除原生 enableThinking 布尔值的影响；模型默认不继承小爱原模式所产生的关闭思考参数。原 Responses 适配器同时承担 Chat 请求的思考参数注入；Chat 响应保持原样解析。
+独立 `ModelClient` 与原生隔离客户端均在最终线上请求阶段注入参数；各协议的字段见 [推理档位与目录](models-dev.md)。隔离客户端按协议、档位及策略缓存，每次新建请求按当时配置快照取得客户端，不在协程异步发送期间读取共享线程局部状态；客户端资源由既有热重载生命周期释放。清除原生 enableThinking 布尔值的影响；模型默认不继承小爱原模式所产生的关闭思考参数。原 Responses 适配器同时承担 Chat 请求的思考参数注入；Chat 响应保持原样解析。
 
 ## 聊天页文字与最终语音识别路由
 
@@ -105,11 +105,13 @@ API Key 仅在显式启用全局替换时经 UID 校验 IPC 交给小爱进程�
 
 内部干净 OpenAI 委托使用同步线程重入保护，避免其被再次重定向；保护在原生 Flow 创建后即释放，不抑制其他调用。记忆摘要另走 `ep.j.o` 的非流式请求：同样替换临时模型配置，在同步构造请求期间通过线程局部标记替换 `er.a0.getClient()`，保留原重试、隐私编码、响应解析与协程取消机制；`finally` 对应的 Hook 后置阶段恢复标记。
 
-`ModelProtocol` 按配置选择 Chat Completions、Responses 或 Anthropic Messages。自动模式将 `gpt-6` 前缀路由到 Responses，其余使用 Chat Completions。`NativeResponsesAdapter` 只安装到模块创建的独立 OkHttp 客户端，负责协议转换，记忆摘要及路由/gate 的非流式请求也遵循同一选择。
+`ModelProtocol` 支持 Chat Completions、Responses、Anthropic Messages 和 Gemini API。显式选择优先；自动模式下，Anthropic 和 Gemini 官方域名对所有模型使用各自原生协议（Gemini 的 `/openai` 路径走 Chat Completions）；其他地址将 `gpt-6*` 路由到 Responses，按模型 ID 最后一段将 `claude-*` 路由到 Anthropic Messages、无服务商前缀的 `gemini-*` 路由到 Gemini API，其余走 Chat Completions。`NativeResponsesAdapter` 只安装到模块创建的独立 OkHttp 客户端，负责协议转换，记忆摘要及路由/gate 的非流式请求也遵循同一选择。
 
 Responses 使用 `/responses`，将原生 Chat 格式转换成 `input_text`、`input_image`、扁平 function 工具、`function_call` 与 `function_call_output`。转换采用允许字段，丢弃原私有请求字段及 Chat 专用采样参数，显式设置 `store:false` 与工具 schema 的 `strict:false`，禁用并行工具调用。
 
 Anthropic Messages 使用 `/v1/messages`，接受服务根地址、`/v1` 基础地址或完整 `/v1/messages` 地址。原生流式和非流式调用及 `/v1/models` 均发送 `anthropic-version: 2023-06-01`，默认使用 `x-api-key`，密钥以 `Bearer ` 开头时使用 `Authorization`。转换将系统提示移到顶层 `system`，把图片和函数调用映射为 Anthropic 内容块，工具结果作为用户轮次的 `tool_result` 回传，可携带截图。`AnthropicStream` 逐帧输出文字和保活信号，收到完整 `message_stop` 后才交付工具调用。上游错误、截断和提前 EOF 均使流失败。
+
+Gemini API 使用 `/models/{id}:generateContent`，流式请求使用 `:streamGenerateContent?alt=sse`。服务根地址默认补 `/v1beta`，也可指定 `/v1beta` 或 `/v1`。普通密钥通过 `x-goog-api-key` 发送，以 `Bearer ` 开头则用 `Authorization`。适配器将提示、内联图片和函数调用转换为 Gemini 格式，不发送原 Chat 采样参数或输出 token 上限。`GeminiStream` 逐帧输出可见文字，仅在收到 `STOP` 且流完整结束后交付工具调用；思考正文不交给宿主显示。截图作为工具结果放在 `functionResponse.parts` 中，控屏需要 Gemini 3 及以上模型。
 
 `ResponsesStream` 逐帧读取 Responses SSE，文字 delta 即时转为原生流；仅在 response.completed 且完整输出通过检查后释放工具调用及结束事件。failed、incomplete、拒绝和提前 EOF 作为失败，不释放未完成调用。ResponseBody 包装继续使用原网络读取/关闭机制，保留取消与超时。OkHttp/Okio 反射绑定是该精确小爱版本的混淆类名。
 
@@ -117,7 +119,7 @@ Anthropic Messages 使用 `/v1/messages`，接受服务根地址、`/v1` 基础�
 
 `TransportBoundary` 在整个自定义拦截器边界展开 Xposed/Java 反射与代理包装，保留原始 IOException。否则取消、断连产生的 IOException 被 Xposed 包装成 InvocationTargetError 后，会逃出 OkHttp 异步线程并杀死小爱进程。其他适配异常转为不附带请求内容的 IOException，虚拟机致命错误仍上抛；响应转换失败会关闭原 body。
 
-独立 `ModelClient` 将 Responses 的原始 `output` 或 Anthropic 的原始 `content` 附到内存历史，下轮连同工具结果回传，保留模型返回的推理块和工具调用。原生网络适配器按协议、服务地址、模型及完整工具调用组（ID、工具名、参数）暂存最近输出，最多 64 组、约 200 万字符。缓存超限或进程重启后由原生历史重建函数调用上下文。Responses 独立请求预留 16384 输出 token，GPT-6 原生请求至少 8192。
+独立 `ModelClient` 将 Responses 的原始 `output`、Anthropic 的原始 `content` 或 Gemini 的原始 `parts` 附到内存历史，下轮连同工具结果回传，保留模型返回的推理块、签名和工具调用。原生网络适配器按协议、服务地址、模型及完整工具调用组（ID、工具名、参数）暂存最近输出，最多 64 组、约 200 万字符。缓存超限或进程重启后由原生历史重建函数调用上下文。Responses 独立请求预留 16384 输出 token，GPT-6 原生请求至少 8192。
 
 外部模型推理请求统一发送 `User-Agent: MiAIPlus/<version>` 和 `x-opencode-session`。独立循环以 RunState 的任务 ID 生成不含原始身份的不透明标识，多步／重试复用。原生 OpenAI 委托按非 SYSTEM 消息 ID 关联会话，重复请求和共享历史保持标识，不以提示词文字分组；最多保留 4096 个消息摘要别名，以支持部分历史裁剪，重载时清理。标识在委托实例绑定，在原生构造请求头时写入，不依赖跨协程 ThreadLocal；共用网络层保留它。记忆和 intent 辅助推理分别按原请求 ID 分组，缺少 ID 时为单次请求生成 UUID，不冒用当前前台聊天身份。辅助请求独立分组；历史别名全部被裁剪或淘汰后会建立新标识。
 

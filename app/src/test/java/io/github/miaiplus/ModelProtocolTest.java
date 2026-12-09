@@ -6,14 +6,31 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ModelProtocolTest {
-    @Test public void resolvesProtocolSelectionAndNormalizesAnthropicMessagesUrl() {
+    @Test public void autoKeepsOfficialHostsNativeAndOtherwiseFollowsModelFamilies() {
+        String google = "https://generativelanguage.googleapis.com";
+        String googleChat = google + "/v1beta/openai/";
+        String anthropic = "https://api.anthropic.com";
         assertEquals("responses", ModelProtocol.resolve("auto", "gpt-6.1-sol"));
         assertEquals("responses", ModelProtocol.resolve("auto", "openai/gpt-6.1-sol"));
-        assertEquals("chat", ModelProtocol.resolve("auto", "fixture-model"));
-        assertEquals("chat", ModelProtocol.resolve("auto", "claude-sonnet"));
+        assertEquals("anthropic", ModelProtocol.resolve("auto", "fixture-model", anthropic));
+        assertEquals("gemini", ModelProtocol.resolve("auto", "gemma-3-27b-it", google));
+        assertEquals("chat", ModelProtocol.resolve("auto", "gemma-3-27b-it", googleChat));
+        assertEquals("chat", ModelProtocol.resolve("auto", "google/gemini-4-neon", "https://gateway.example/v1"));
+        assertEquals("gemini", ModelProtocol.resolve("auto", "gemini-4-neon", "https://gateway.example"));
+        assertEquals("anthropic", ModelProtocol.resolve("auto", "claude-sonnet"));
+        assertEquals("anthropic", ModelProtocol.resolve("auto", "anthropic/claude-sonnet"));
+        assertEquals("gemini", ModelProtocol.resolve("auto", "models/gemini-4-neon", google));
+        assertEquals("chat", ModelProtocol.resolve("auto", "gemini-4-neon", googleChat));
+        assertEquals("anthropic", ModelProtocol.resolve("auto", "", anthropic));
+        assertEquals("gemini", ModelProtocol.resolve("auto", "", google));
+        assertEquals("chat", ModelProtocol.resolve("auto", "", googleChat));
         assertEquals("responses", ModelProtocol.resolve("responses", "provider-alias"));
         assertEquals("anthropic", ModelProtocol.resolve("anthropic", "provider-alias"));
+        assertEquals("gemini", ModelProtocol.resolve("gemini", "provider-alias"));
         assertEquals("chat", ModelProtocol.resolve("chat", "gpt-6.1-sol"));
+    }
+
+    @Test public void normalizesAnthropicMessagesUrl() {
         assertEquals("/responses", ModelProtocol.path("responses"));
         for (String prefix : new String[]{"https://api.anthropic.com", "https://proxy.example/anthropic"}) {
             for (String suffix : new String[]{"", "/v1", "/v1/messages", "/v1/messages/"}) {
@@ -22,6 +39,18 @@ public class ModelProtocolTest {
             }
         }
     }
+    @Test public void buildsGeminiUrlsForRootAndVersionedBasesAndValidatesModelId() {
+        String root = "https://generativelanguage.googleapis.com";
+        assertEquals(root + "/v1beta/models/gemini-4-neon:generateContent",
+            ModelProtocol.url(Endpoint.validate(root), "gemini", "gemini-4-neon", false));
+        assertEquals(root + "/v1beta/models/gemini-4-carbon:streamGenerateContent?alt=sse",
+            ModelProtocol.url(Endpoint.validate(root + "/v1beta/"), "gemini", "models/gemini-4-carbon", true));
+        assertEquals(root + "/v1/models/gemini-4-argon:generateContent",
+            ModelProtocol.url(Endpoint.validate(root + "/v1"), "gemini", "gemini-4-argon", false));
+        for (String model : new String[]{"", "models/../gemini-4-neon", "gemini-4-neon?alt=sse"})
+            assertThrows(IllegalArgumentException.class, () -> ModelProtocol.url(root, "gemini", model, false));
+    }
+
     @Test public void convertsVisionToolsResultsAndStructuredOutputWithoutChatOnlyParameters() throws Exception {
         JSONObject chat = new JSONObject("""
             {"model":"gpt-6.1-sol","temperature":0,"top_p":1,"max_tokens":8192,"stream":false,

@@ -15,6 +15,11 @@ final class ModelHeaders {
     private static final LinkedHashMap<String, String> sessions = new LinkedHashMap<>(16, 0.75f, true);
 
     static Map<String, String> provider(String api, String key) {
+        if ("gemini".equals(api)) {
+            if (key.isBlank()) return Map.of();
+            // A Bearer value is for OAuth gateways; plain keys use Google's API-key header.
+            return key.startsWith("Bearer ") ? Map.of("Authorization", key) : Map.of("x-goog-api-key", key);
+        }
         if (!"anthropic".equals(api)) return key.isBlank() ? Map.of() : Map.of("Authorization", "Bearer " + key);
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("anthropic-version", ANTHROPIC_VERSION);

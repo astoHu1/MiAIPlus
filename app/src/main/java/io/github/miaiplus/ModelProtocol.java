@@ -7,14 +7,38 @@ import org.json.JSONObject;
 public final class ModelProtocol {
     private ModelProtocol() {}
     public static String resolve(String selection, String model) {
-        if ("responses".equals(selection) || "chat".equals(selection) || "anthropic".equals(selection)) return selection;
+        return resolve(selection, model, "");
+    }
+    /** Auto follows the model family, falling back to well-known official hosts when no model is set. */
+    public static String resolve(String selection, String model, String endpoint) {
+        if ("responses".equals(selection) || "chat".equals(selection) || "anthropic".equals(selection)
+            || "gemini".equals(selection)) return selection;
         if (!"auto".equals(selection)) throw new IllegalArgumentException("未知模型 API 协议");
-        return ReasoningPolicy.canonical(model).startsWith("gpt-6") ? "responses" : "chat";
+        String m = ReasoningPolicy.canonical(model);
+        String family = m.substring(m.lastIndexOf('/') + 1);
+        String host = "", path = "";
+        try {
+            java.net.URI uri = java.net.URI.create(endpoint == null ? "" : endpoint.trim());
+            host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+            path = uri.getRawPath() == null ? "" : uri.getRawPath().replaceAll("/+$", "");
+        } catch (IllegalArgumentException invalid) { /* Validation reports malformed endpoints elsewhere. */ }
+        // Google's OpenAI-compatible route accepts Chat Completions, not generateContent.
+        boolean openAiCompatible = path.endsWith("/openai");
+        // Official native hosts keep their protocol for every listed model, including aliases such as Gemma.
+        if (host.equals("generativelanguage.googleapis.com")) return openAiCompatible ? "chat" : "gemini";
+        if (host.equals("api.anthropic.com")) return "anthropic";
+        if (m.startsWith("gpt-6")) return "responses";
+        if (family.startsWith("claude-")) return "anthropic";
+        // Native Gemini IDs never carry a provider namespace; "google/gemini-*" is an aggregator's Chat alias.
+        String bare = m.startsWith("models/") ? m.substring("models/".length()) : m;
+        if (family.startsWith("gemini-")) return openAiCompatible || bare.contains("/") ? "chat" : "gemini";
+        return "chat";
     }
     public static String path(String api) {
         return switch (api) {
             case "responses" -> "/responses";
             case "anthropic" -> "/v1/messages";
+            case "gemini" -> throw new IllegalArgumentException("Gemini 地址需要模型名称");
             default -> "/chat/completions";
         };
     }
@@ -26,6 +50,13 @@ public final class ModelProtocol {
             if (path.endsWith("/v1")) return endpoint + "/messages";
         }
         return endpoint + path(api);
+    }
+
+    /** Gemini puts the model and streaming mode in the URL; other protocols ignore both. */
+    static String url(String endpoint, String api, String model, boolean stream) {
+        if (!"gemini".equals(api)) return url(endpoint, api);
+        return GeminiProtocol.base(endpoint) + "/models/" + GeminiProtocol.modelId(model)
+            + (stream ? ":streamGenerateContent?alt=sse" : ":generateContent");
     }
 
     public static JSONObject request(JSONObject chat) throws Exception {

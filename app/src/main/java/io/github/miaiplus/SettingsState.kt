@@ -356,14 +356,17 @@ class SettingsState(application: Application) : AndroidViewModel(application) {
     fun fetchModels() {
         val source = draft ?: return
         if (fetching) return
+        val api = ModelProtocol.resolve(source.api, source.model, source.endpoint)
         fetching = true; error = null
         viewModelScope.launch {
+            // Auto depends on the model too, so a model edit during the fetch can change the listing protocol.
             fun isCurrentSource(): Boolean = draft?.let {
                 it.id == source.id && it.endpoint == source.endpoint && it.apiKey == source.apiKey && it.api == source.api
+                    && ModelProtocol.resolve(it.api, it.model, it.endpoint) == api
             } == true
             try {
                 val models = withContext(Dispatchers.IO) {
-                    ModelClient.listModels(source.endpoint, source.apiKey, source.api).distinct()
+                    ModelClient.listModels(source.endpoint, source.apiKey, api).distinct()
                 }
                 if (isCurrentSource()) {
                     if (models.isEmpty()) error = "服务未返回模型，可手动填写" else modelList = models

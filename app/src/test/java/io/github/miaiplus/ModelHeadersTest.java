@@ -46,13 +46,20 @@ public class ModelHeadersTest {
         assertEquals(Map.of("Authorization", "Bearer fixture-key"), ModelHeaders.provider("chat", "fixture-key"));
     }
 
-    @Test public void bothProtocolsSendStableTaskSessionAndOwnUserAgent() throws Exception {
+    @Test public void geminiAuthenticationUsesGoogleApiKeyUnlessAnExplicitBearerTokenIsGiven() {
+        assertEquals(Map.of("x-goog-api-key", "fixture-key"), ModelHeaders.provider("gemini", "fixture-key"));
+        assertEquals(Map.of("Authorization", "Bearer fixture-token"), ModelHeaders.provider("gemini", "Bearer fixture-token"));
+        assertTrue(ModelHeaders.provider("gemini", "").isEmpty());
+    }
+
+    @Test public void modelRequestsSendStableTaskSessionAndProviderAuthentication() throws Exception {
         List<String> sessions = new ArrayList<>(), agents = new ArrayList<>(), paths = new ArrayList<>();
+        List<Map<String, String>> requestHeaders = new ArrayList<>();
         var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
-        try (ServerSocket server = new ServerSocket(0, 3, java.net.InetAddress.getByName("127.0.0.1"))) {
+        try (ServerSocket server = new ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))) {
             server.setSoTimeout(10000);
             var received = executor.submit(() -> {
-                for (int request = 0; request < 3; request++) {
+                for (int request = 0; request < 4; request++) {
                     try (var socket = server.accept()) {
                         socket.setSoTimeout(5000);
                         var input = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
@@ -66,9 +73,13 @@ public class ModelHeadersTest {
                         int length = Integer.parseInt(headers.get("Content-Length"));
                         for (int i = 0; i < length; i++) if (input.read() < 0) throw new java.io.EOFException();
                         sessions.add(headers.get(ModelHeaders.SESSION)); agents.add(headers.get("User-Agent")); paths.add(path);
-                        String response = path.endsWith("/responses")
-                            ? "{\"id\":\"test\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]}]}"
-                            : "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"ok\"}}]}";
+                        requestHeaders.add(headers);
+                        String response;
+                        if (path.endsWith("/responses"))
+                            response = "{\"id\":\"test\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]}]}";
+                        else if (path.endsWith(":generateContent"))
+                            response = "{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}";
+                        else response = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"ok\"}}]}";
                         byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
                         socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: " + bytes.length
                             + "\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n").getBytes(StandardCharsets.UTF_8));
@@ -84,15 +95,21 @@ public class ModelHeadersTest {
                 Config config = new Config(Map.of("endpoint", endpoint, "model", "fixture", "api", api));
                 assertEquals("ok", ModelClient.complete(config, messages, null, run).getString("content"));
             }
+            Config gemini = new Config(Map.of("endpoint", endpoint, "model", "gemini-4-neon", "apiKey", "gemini-key"));
+            assertEquals("ok", ModelClient.complete(gemini, messages, null, run).getString("content"));
             ModelClient.complete(new Config(Map.of("endpoint", endpoint, "model", "fixture")),
                 messages, null, new RunState("second-task", 1000));
             received.get(10, java.util.concurrent.TimeUnit.SECONDS);
-            assertEquals(List.of("/v1/chat/completions", "/v1/responses", "/v1/chat/completions"), paths);
+            assertEquals(List.of("/v1/chat/completions", "/v1/responses", "/v1/models/gemini-4-neon:generateContent",
+                "/v1/chat/completions"), paths);
             assertEquals(sessions.get(0), sessions.get(1));
-            assertNotEquals(sessions.get(0), sessions.get(2));
+            assertEquals(sessions.get(0), sessions.get(2));
+            assertNotEquals(sessions.get(0), sessions.get(3));
             assertFalse(sessions.get(0).isBlank());
             assertFalse(sessions.get(0).contains("first-task"));
-            assertEquals(List.of(ModelHeaders.USER_AGENT, ModelHeaders.USER_AGENT, ModelHeaders.USER_AGENT), agents);
+            assertEquals(java.util.Collections.nCopies(4, ModelHeaders.USER_AGENT), agents);
+            assertEquals("gemini-key", requestHeaders.get(2).get("x-goog-api-key"));
+            assertFalse(requestHeaders.get(2).containsKey("Authorization"));
         } finally { executor.shutdownNow(); }
     }
 

@@ -121,6 +121,8 @@ public final class AgentEngine {
                 if (response.has("_responses_output")) historyMessage.put("_responses_output", response.getJSONArray("_responses_output"));
                 if (response.has(AnthropicProtocol.HISTORY))
                     historyMessage.put(AnthropicProtocol.HISTORY, response.getJSONArray(AnthropicProtocol.HISTORY));
+                if (response.has(GeminiProtocol.HISTORY))
+                    historyMessage.put(GeminiProtocol.HISTORY, response.getJSONArray(GeminiProtocol.HISTORY));
                 messages.put(historyMessage);
                 if (action.name.equals("finish")) return "模型报告任务完成：" + action.data.optString("message", "完成");
                 if (Set.of("take_over", "ask_user").contains(action.name))

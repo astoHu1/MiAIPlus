@@ -12,7 +12,7 @@
 - **后台控屏**：在虚拟屏里执行任务，主屏可以继续使用。需要给 MiAIPlus 授予 root 权限。
 - **MCP 插件**：添加 HTTP MCP 服务，把它的工具交给小爱调用。
 - **Eta Agent**：把多步复杂任务、跨应用操作、深度调研、脚本和日志分析交给本机已安装的 [Eta](https://github.com/Mangi-11/Eta)，使用 Eta 自己配置的模型。
-- **自定义模型**：保存多套模型配置，支持 Responses、Chat Completions 和 Anthropic Messages。
+- **自定义模型**：保存多套模型配置，支持 Responses、Chat Completions、Anthropic Messages 和 Gemini API。
 - **系统提示词**：在「首页 → 对话 → 系统提示词」给小爱追加人设或替换系统提示词，可保存多套方案，默认关闭。详见 [系统提示词页](docs/settings-ui.md#系统提示词页)。
 
 ## 开始使用
@@ -52,9 +52,12 @@ MiAIPlus 不修改 Eta，只通过 Eta 的 AgentRuntimeService 接口转发任�
 
 ## 使用自己的模型
 
-在「模型 API」填写服务地址、API 密钥和模型名称，保存后开启「使用外部模型」，再重启小爱或热重载模块。OpenAI 兼容服务可选自动、Responses 或 Chat Completions。Anthropic 兼容服务选「Anthropic Messages」。控屏所用模型需要支持图片和工具调用。推理强度选项按 [models.dev](docs/models-dev.md) 公开目录更新，不上传你的配置。
+在「模型 API」填写服务地址、API 密钥和模型名称，保存后开启「使用外部模型」，再重启小爱或热重载模块。控屏所用模型需要支持图片和工具调用。推理强度按[协议和模型](docs/models-dev.md)提供。
 
-直连 Anthropic 时，服务地址可填 `https://api.anthropic.com` 或 `https://api.anthropic.com/v1`。使用代理时填服务商提供的 Anthropic 地址，通过「从服务选择」或手动填写模型 ID。需要 Bearer 认证的代理，在密钥栏填 `Bearer <令牌>`（含空格）。
+- **Claude**：直连地址填 `https://api.anthropic.com` 或 `https://api.anthropic.com/v1`，也可填服务商提供的 Anthropic 地址。「自动」会将 `claude-*` 模型路由到 Anthropic Messages，无需手动切换即可使用目录中已声明的推理档位。
+- **Gemini**：直连地址填 `https://generativelanguage.googleapis.com`，填入 Gemini API 密钥，选择「自动」或「Gemini API」。手动填写账号可用的模型 ID，或点「从服务选择」。官方地址在「自动」下始终使用 Gemini API，路径以 `/openai` 结尾时改用 Chat Completions；其他地址仅将无服务商前缀的 `gemini-*` 模型路由到 Gemini API。控屏需要 Gemini 3 及以上模型。
+
+如果代理仅支持 OpenAI 兼容协议，请按服务商要求手动选 Responses 或 Chat Completions。Anthropic 或 Gemini 代理需要 Bearer 认证时，在密钥栏填 `Bearer <令牌>`（含空格）。
 
 语音识别、语音合成及米家等服务仍使用原链路。
 

@@ -55,7 +55,7 @@ public final class Config {
         endpoint = string(p, "endpoint", "").trim();
         apiKey = string(p, "apiKey", "");
         model = string(p, "model", "").trim();
-        api = ModelProtocol.resolve(string(p, "api", "auto"), model);
+        api = ModelProtocol.resolve(string(p, "api", "auto"), model, endpoint);
         reasoningPolicy = ReasoningPolicy.plan(endpoint, model, api);
         reasoning = reasoningPolicy.normalize(
             string(p, ReasoningPolicy.preferenceKey(endpoint, model, api), "default"));
@@ -100,5 +100,5 @@ public final class Config {
     public static String validateEndpoint(String endpoint) {
         return Endpoint.validate(endpoint);
     }
-    public String completionsUrl() { return ModelProtocol.url(validateEndpoint(endpoint), api); }
+    public String completionsUrl() { return ModelProtocol.url(validateEndpoint(endpoint), api, model, false); }
 }
