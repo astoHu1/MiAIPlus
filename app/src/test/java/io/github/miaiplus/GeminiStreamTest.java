@@ -18,10 +18,11 @@ public class GeminiStreamTest {
         String source = event("""
             {"responseId":"fixture","modelVersion":"gemini-fixture","candidates":[{"content":{"parts":[{"text":"Checking "}]}}]}
             """) + event("""
-            {"candidates":[{"content":{"parts":[{"text":"the "},{"text":"page","thoughtSignature":"signed-text"},{"text":"."}]}}]}
+            {"candidates":[{"content":{"parts":[{"text":"the "},{"text":"page","thoughtSignature":"signed-text"},
+              {"text":"private ","thought":true}]}}]}
             """) + event("""
-            {"candidates":[{"content":{"parts":[{"functionCall":{"name":"lookup","args":{"page":1},"id":"wire-1"},
-              "thoughtSignature":"signed-call"}]}}]}
+            {"candidates":[{"content":{"parts":[{"text":"reasoning","thought":true},{"text":"."},
+              {"functionCall":{"name":"lookup","args":{"page":1},"id":"wire-1"},"thoughtSignature":"signed-call"}]}}]}
             """) + event("""
             {"candidates":[{"finishReason":"STOP"}]}
             """) + event("""
@@ -45,6 +46,8 @@ public class GeminiStreamTest {
             assertFalse(partial.toString().contains("tool_calls"));
             assertFalse(partial.toString().contains("[DONE]"));
             assertFalse(partial.toString().contains("thoughtSignature"));
+            assertFalse(partial.toString().contains("private"));
+            assertFalse(partial.toString().contains("reasoning"));
 
             terminal += new String(stream.readAllBytes(), StandardCharsets.UTF_8);
             assertTrue(terminal.endsWith("data: [DONE]\n\n"));
@@ -65,12 +68,15 @@ public class GeminiStreamTest {
             assertEquals("Checking the page.", GeminiProtocol.message(result).getString("content"));
             assertEquals(16, result.getJSONObject("usageMetadata").getInt("totalTokenCount"));
             JSONArray parts = GeminiProtocol.outputParts(result);
-            assertEquals(4, parts.length());
+            assertEquals(5, parts.length());
             assertEquals("Checking the ", parts.getJSONObject(0).getString("text"));
             assertEquals("page", parts.getJSONObject(1).getString("text"));
             assertEquals("signed-text", parts.getJSONObject(1).getString("thoughtSignature"));
-            assertEquals(".", parts.getJSONObject(2).getString("text"));
-            assertEquals("signed-call", parts.getJSONObject(3).getString("thoughtSignature"));
+            assertEquals("private reasoning", parts.getJSONObject(2).getString("text"));
+            assertTrue(parts.getJSONObject(2).getBoolean("thought"));
+            assertEquals(".", parts.getJSONObject(3).getString("text"));
+            assertFalse(parts.getJSONObject(3).optBoolean("thought"));
+            assertEquals("signed-call", parts.getJSONObject(4).getString("thoughtSignature"));
         }
     }
 
@@ -78,16 +84,51 @@ public class GeminiStreamTest {
         String source = event("""
             {"candidates":[{"content":{"parts":[{"functionCall":{"name":"lookup","args":{}}}]}}]}
             """);
-        try (GeminiStream stream = new GeminiStream(input(source), ignored -> fail("Incomplete response cached"))) {
-            assertThrows(IOException.class, () -> {
-                byte[] buffer = new byte[4096];
-                for (int count; (count = stream.read(buffer)) >= 0;) {
-                    String chunk = new String(buffer, 0, count, StandardCharsets.UTF_8);
-                    assertFalse(chunk.contains("tool_calls"));
-                    assertFalse(chunk.contains("[DONE]"));
-                }
-            });
+        assertFailsWithoutReleasingCalls(input(source));
+    }
+
+    @Test public void failsAtEofWhenAnEventHasNoBlankLineDelimiter() throws Exception {
+        String call = event("""
+            {"candidates":[{"content":{"parts":[{"functionCall":{"name":"lookup"}}]}}]}
+            """);
+        String stop = event("""
+            {"candidates":[{"finishReason":"STOP"}]}
+            """);
+        assertFailsWithoutReleasingCalls(input(call + stop.substring(0, stop.length() - 1)));
+        assertFailsWithoutReleasingCalls(input(call + stop + "data: {\"usageMetadata\":{}}"));
+    }
+
+    @Test public void malformedUtf8InToolArgumentsFailsInsteadOfReplacingBytes() throws Exception {
+        byte[] source = event("""
+            {"candidates":[{"finishReason":"STOP","content":{"parts":[{"functionCall":{"name":"lookup","args":{"q":"!"}}}]}}]}
+            """).getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i < source.length; i++) {
+            if (source[i] == '!') source[i] = (byte) 0xff;
         }
+        assertFailsWithoutReleasingCalls(new ByteArrayInputStream(source));
+    }
+
+    @Test public void streamsWithoutResponseIdsGenerateDistinctResponseAndCallIds() throws Exception {
+        String source = event("""
+            {"candidates":[{"finishReason":"STOP","content":{"parts":[{"functionCall":{"name":"lookup"}}]}}]}
+            """);
+        List<String> responseIds = new ArrayList<>(), callIds = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            AtomicReference<JSONObject> completed = new AtomicReference<>();
+            try (GeminiStream stream = new GeminiStream(input(source), completed::set)) {
+                String wire = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+                assertTrue(wire.endsWith("data: [DONE]\n\n"));
+                String id = completed.get().getString("responseId");
+                assertTrue(id.startsWith("gemini-"));
+                List<JSONObject> events = chunks(wire);
+                for (JSONObject chunk : events) assertEquals(id, chunk.getString("id"));
+                responseIds.add(id);
+                callIds.add(choice(events.get(1)).getJSONObject("delta").getJSONArray("tool_calls")
+                    .getJSONObject(0).getString("id"));
+            }
+        }
+        assertNotEquals(responseIds.get(0), responseIds.get(1));
+        assertNotEquals(callIds.get(0), callIds.get(1));
     }
 
     @Test public void laterStopCannotMaskEarlierIncompleteFinish() throws Exception {
@@ -96,15 +137,19 @@ public class GeminiStreamTest {
             """) + event("""
             {"candidates":[{"finishReason":"STOP"}]}
             """);
-        try (GeminiStream stream = new GeminiStream(input(source), ignored -> fail("Incomplete response cached"))) {
+        assertFailsWithoutReleasingCalls(input(source));
+    }
+
+    private static void assertFailsWithoutReleasingCalls(ByteArrayInputStream source) throws IOException {
+        try (GeminiStream stream = new GeminiStream(source, ignored -> fail("Incomplete response cached"))) {
+            StringBuilder wire = new StringBuilder();
             assertThrows(IOException.class, () -> {
                 byte[] buffer = new byte[4096];
-                for (int count; (count = stream.read(buffer)) >= 0;) {
-                    String chunk = new String(buffer, 0, count, StandardCharsets.UTF_8);
-                    assertFalse(chunk.contains("tool_calls"));
-                    assertFalse(chunk.contains("[DONE]"));
-                }
+                for (int count; (count = stream.read(buffer)) >= 0;)
+                    wire.append(new String(buffer, 0, count, StandardCharsets.UTF_8));
             });
+            assertFalse(wire.toString().contains("tool_calls"));
+            assertFalse(wire.toString().contains("[DONE]"));
         }
     }
 

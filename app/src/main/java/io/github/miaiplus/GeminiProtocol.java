@@ -4,10 +4,15 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** Converts the shared Chat Completions representation to and from Gemini generateContent. */
 public final class GeminiProtocol {
@@ -26,11 +31,22 @@ public final class GeminiProtocol {
         return endpoint + "/v1beta";
     }
 
-    static String modelId(String model) {
+    /**
+     * The URL resource path, as the AI SDK Google provider builds it: plain IDs live under models/, while IDs that
+     * already contain a path (models/x, or a gateway's google/x) are used verbatim.
+     */
+    static String modelPath(String model) {
         String id = model == null ? "" : model.trim();
-        if (id.startsWith("models/")) id = id.substring("models/".length());
-        if (!id.matches("[A-Za-z0-9][A-Za-z0-9._@-]*")) throw new IllegalArgumentException("Gemini 模型名称无效");
-        return id;
+        if (!id.matches("[A-Za-z0-9][A-Za-z0-9._@-]*(/[A-Za-z0-9][A-Za-z0-9._@-]*)*"))
+            throw new IllegalArgumentException("Gemini 模型名称无效");
+        return id.contains("/") ? id : "models/" + id;
+    }
+
+    /** Gemini 3+ accepts images nested in functionResponse.parts; older models only take them as sibling parts. */
+    static boolean nestedFunctionMedia(String model) {
+        String id = model == null ? "" : model.trim().toLowerCase(Locale.ROOT);
+        String family = id.substring(id.lastIndexOf('/') + 1);
+        return !(family.startsWith("gemini-1") || family.startsWith("gemini-2") || family.startsWith("gemma-"));
     }
 
     public static JSONObject request(JSONObject chat) throws Exception {
@@ -38,16 +54,27 @@ public final class GeminiProtocol {
         JSONArray messages = chat.getJSONArray("messages");
         JSONArray system = new JSONArray(), contents = new JSONArray();
         Map<String, String> names = new HashMap<>();
+        Map<String, Integer> order = new HashMap<>();
+        boolean nested = nestedFunctionMedia(chat.optString("model"));
+        List<Result> results = new ArrayList<>();
         for (int i = 0; i < messages.length(); i++) {
             JSONObject message = messages.getJSONObject(i);
-            switch (message.getString("role")) {
+            String role = message.getString("role");
+            if ("tool".equals(role)) {
+                String id = nonBlank(message, "tool_call_id");
+                results.add(new Result(order.getOrDefault(id, Integer.MAX_VALUE), results.size(),
+                    functionResponse(message, names, nested)));
+                continue;
+            }
+            flushResults(contents, results);
+            switch (role) {
                 case "system", "developer" -> append(system, parts(message.opt("content"), false));
                 case "user" -> addTurn(contents, "user", parts(message.opt("content"), true));
-                case "assistant" -> addTurn(contents, "model", modelParts(message, names));
-                case "tool" -> addTurn(contents, "user", new JSONArray().put(functionResponse(message, names)));
+                case "assistant" -> addTurn(contents, "model", modelParts(message, names, order));
                 default -> throw new IllegalArgumentException("Gemini 不支持该消息角色");
             }
         }
+        flushResults(contents, results);
         if (contents.length() == 0) throw new IllegalArgumentException("Gemini 请求缺少对话内容");
         if (system.length() > 0) body.put("systemInstruction", new JSONObject().put("parts", system));
         body.put("contents", contents);
@@ -72,6 +99,26 @@ public final class GeminiProtocol {
         return body;
     }
 
+    /** One tool result: its call's position in the preceding model turn, arrival order, and converted parts. */
+    private record Result(int call, int arrival, JSONArray parts) {}
+
+    /**
+     * Results return in call order: ID-less calls (before Gemini 3) are matched by position, so Chat history order,
+     * which may differ, must not decide it. Legacy sibling images follow every function response of the turn.
+     */
+    private static void flushResults(JSONArray contents, List<Result> results) throws Exception {
+        if (results.isEmpty()) return;
+        results.sort(Comparator.comparingInt(Result::call).thenComparingInt(Result::arrival));
+        JSONArray responses = new JSONArray(), media = new JSONArray();
+        for (Result result : results) {
+            responses.put(result.parts().get(0));
+            for (int i = 1; i < result.parts().length(); i++) media.put(result.parts().get(i));
+        }
+        append(responses, media);
+        addTurn(contents, "user", responses);
+        results.clear();
+    }
+
     private static void addTurn(JSONArray contents, String role, JSONArray parts) throws Exception {
         if (parts.length() == 0) return;
         JSONObject previous = contents.optJSONObject(contents.length() - 1);
@@ -83,12 +130,15 @@ public final class GeminiProtocol {
         for (int i = 0; i < parts.length(); i++) target.put(parts.get(i));
     }
 
-    private static JSONArray modelParts(JSONObject message, Map<String, String> names) throws Exception {
+    private static JSONArray modelParts(JSONObject message, Map<String, String> names, Map<String, Integer> order)
+        throws Exception {
         JSONArray calls = message.optJSONArray("tool_calls");
         if (calls != null) for (int i = 0; i < calls.length(); i++) {
             JSONObject call = calls.getJSONObject(i);
             if (!"function".equals(call.getString("type"))) throw new IllegalArgumentException("不支持的外部工具类型");
-            names.put(nonBlank(call, "id"), nonBlank(call.getJSONObject("function"), "name"));
+            String id = nonBlank(call, "id");
+            names.put(id, nonBlank(call.getJSONObject("function"), "name"));
+            order.put(id, i);
         }
         // Replay the received parts verbatim: thought signatures must stay in the part that carried them.
         JSONArray replay = message.optJSONArray(HISTORY);
@@ -108,7 +158,9 @@ public final class GeminiProtocol {
         return parts;
     }
 
-    private static JSONObject functionResponse(JSONObject message, Map<String, String> names) throws Exception {
+    /** The functionResponse part first, then (for models without nested media) its images as sibling parts. */
+    private static JSONArray functionResponse(JSONObject message, Map<String, String> names, boolean nested)
+        throws Exception {
         String id = nonBlank(message, "tool_call_id");
         String name = names.get(id);
         if (name == null) throw new IllegalArgumentException("Gemini 工具结果缺少对应的工具调用");
@@ -132,9 +184,12 @@ public final class GeminiProtocol {
         JSONObject response = new JSONObject().put("name", name)
             .put("response", new JSONObject().put("output", text.toString()));
         if (!id.startsWith(CALL_PREFIX)) response.put("id", id);
+        JSONArray result = new JSONArray();
         // Gemini 3+ multimodal function responses carry images in nested parts.
-        if (media.length() > 0) response.put("parts", media);
-        return new JSONObject().put("functionResponse", response);
+        if (media.length() > 0 && nested) response.put("parts", media);
+        result.put(new JSONObject().put("functionResponse", response));
+        if (!nested) append(result, media);
+        return result;
     }
 
     private static JSONArray parts(Object content, boolean images) throws Exception {
@@ -228,7 +283,34 @@ public final class GeminiProtocol {
         return parts == null ? new JSONArray() : parts;
     }
 
+    /** Gives an ID-less response a unique ID once, so synthetic call IDs never collide across responses. */
+    static String ensureId(JSONObject response) throws Exception {
+        String id = response.optString("responseId", "");
+        if (id.isBlank()) response.put("responseId", id = "gemini-" + UUID.randomUUID());
+        return id;
+    }
+
+    /** Thought summaries are never shown; other part kinds stay only in the replay history. */
+    static String visibleText(JSONArray parts) throws Exception {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < parts.length(); i++) {
+            JSONObject part = parts.getJSONObject(i);
+            if (part.has("text") && !part.optBoolean("thought")) text.append(part.getString("text"));
+        }
+        return text.toString();
+    }
+
+    static boolean signed(JSONArray parts) {
+        for (int i = 0; i < parts.length(); i++) {
+            JSONObject part = parts.optJSONObject(i);
+            if (part != null && !part.optString("thoughtSignature").isEmpty()) return true;
+        }
+        return false;
+    }
+
+    /** Also assigns a missing responseId in place; callers cache the same object for replay. */
     public static JSONObject message(JSONObject response) throws Exception {
+        ensureId(response);
         if (response.has("error") && !response.isNull("error")) throw new IllegalStateException("Gemini 返回错误");
         JSONObject feedback = response.optJSONObject("promptFeedback");
         if (feedback != null && feedback.has("blockReason")) throw new IllegalStateException("Gemini 拒绝了请求，已停止执行");
@@ -236,15 +318,35 @@ public final class GeminiProtocol {
         String reason = response.getJSONArray("candidates").getJSONObject(0).optString("finishReason");
         if (!"STOP".equals(reason)) throw new IllegalStateException("Gemini 请求失败或输出不完整");
         JSONArray calls = toolCalls(parts, response.optString("responseId", ""));
-        StringBuilder text = new StringBuilder();
-        for (int i = 0; i < parts.length(); i++) {
-            JSONObject part = parts.getJSONObject(i);
-            // Thought summaries are never shown; other part kinds stay only in the replay history.
-            if (part.has("text") && !part.optBoolean("thought")) text.append(part.getString("text"));
-        }
-        if (text.length() == 0 && calls.length() == 0) throw new IllegalStateException("Gemini 没有返回文本或工具调用");
-        JSONObject message = new JSONObject().put("role", "assistant").put("content", text.toString()).put(HISTORY, parts);
+        String text = visibleText(parts);
+        if (text.isEmpty() && calls.length() == 0) throw new IllegalStateException("Gemini 没有返回文本或工具调用");
+        JSONObject message = new JSONObject().put("role", "assistant").put("content", text).put(HISTORY, parts);
         if (calls.length() > 0) message.put("tool_calls", calls);
+        return message;
+    }
+
+    /**
+     * Gemini has no parallel_tool_calls switch. For a single-action caller, keep the first call and drop the later
+     * functionCall parts from the replay history too, so the next turn answers exactly the calls it shows.
+     */
+    static JSONObject firstCallOnly(JSONObject message) throws Exception {
+        JSONArray calls = message.optJSONArray("tool_calls");
+        if (calls == null || calls.length() <= 1) return message;
+        message.put("tool_calls", new JSONArray().put(calls.get(0)));
+        JSONArray parts = message.optJSONArray(HISTORY);
+        if (parts != null) {
+            JSONArray kept = new JSONArray();
+            boolean first = true;
+            for (int i = 0; i < parts.length(); i++) {
+                JSONObject part = parts.getJSONObject(i);
+                if (part.has("functionCall")) {
+                    if (!first) continue;
+                    first = false;
+                }
+                kept.put(part);
+            }
+            message.put(HISTORY, kept);
+        }
         return message;
     }
 

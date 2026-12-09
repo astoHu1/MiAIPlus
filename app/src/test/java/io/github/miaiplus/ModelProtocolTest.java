@@ -30,6 +30,57 @@ public class ModelProtocolTest {
         assertEquals("chat", ModelProtocol.resolve("chat", "gpt-6.1-sol"));
     }
 
+    @Test public void autoUsesExactCatalogAdaptersBeforeModelNamesAndIgnoresConflicts() throws Exception {
+        ModelsDevCatalog previous = ModelsDevCatalog.current();
+        try {
+            ModelsDevCatalog.publish(ModelsDevCatalog.parse("""
+                {"gateway":{"npm":"@ai-sdk/openai-compatible","api":"https://gateway.test/v1","models":{
+                  "claude-x":{},"response-alias":{"provider":{"shape":"responses"}},"gpt-6-conflict":{},
+                  "google/gemini-4-argon":{"provider":{"npm":"@ai-sdk/google","api":"https://gateway.test/gemini/v1beta"}}}},
+                 "messages":{"npm":"@ai-sdk/anthropic","api":"https://gateway.test/anthropic/v1/messages","models":{"alias":{}}},
+                 "conflict":{"npm":"@ai-sdk/google","api":"https://gateway.test/v1beta","models":{"gpt-6-conflict":{}}}}
+                """));
+            String gateway = "https://gateway.test/v1", gemini = "https://gateway.test/gemini/v1beta", model = "google/gemini-4-argon";
+            assertEquals("chat", ModelsDevCatalog.protocol(gateway, "claude-x"));
+            assertEquals("gemini", ModelsDevCatalog.protocol(gemini, model));
+            assertEquals("anthropic", ModelsDevCatalog.protocol("https://gateway.test/anthropic/v1", "alias"));
+            assertEquals("responses", ModelsDevCatalog.protocol(gateway, "response-alias"));
+            assertNull(ModelsDevCatalog.protocol(gateway, "gpt-6-conflict"));
+            assertNull(ModelsDevCatalog.protocol(gateway, "claude-other"));
+            assertNull(ModelsDevCatalog.protocol(gateway, model));
+            assertNull(ModelsDevCatalog.protocol("https://unlisted.test", model));
+            assertEquals("chat", ModelProtocol.resolve("auto", "claude-x", gateway));
+            assertEquals("gemini", ModelProtocol.resolve("auto", model, gemini));
+            assertEquals("chat", ModelProtocol.resolve("auto", model, "https://unlisted.test"));
+            assertEquals("responses", ModelProtocol.resolve("auto", "gpt-6-conflict", gateway));
+            assertEquals("anthropic", ModelProtocol.resolve("anthropic", "response-alias", gateway));
+        } finally {
+            ModelsDevCatalog.publish(previous);
+        }
+    }
+
+    @Test public void officialHostsOverrideConflictingCatalogAdapters() throws Exception {
+        ModelsDevCatalog previous = ModelsDevCatalog.current();
+        try {
+            ModelsDevCatalog.publish(ModelsDevCatalog.parse("""
+                {"google-native":{"npm":"@ai-sdk/openai-compatible","api":"https://generativelanguage.googleapis.com/v1beta",
+                   "models":{"alias":{}}},
+                 "google-openai":{"npm":"@ai-sdk/google","api":"https://generativelanguage.googleapis.com/v1beta/openai",
+                   "models":{"alias":{}}},
+                 "messages":{"npm":"@ai-sdk/openai-compatible","api":"https://api.anthropic.com/v1","models":{"alias":{}}}}
+                """));
+            String google = "https://generativelanguage.googleapis.com/v1beta", anthropic = "https://api.anthropic.com/v1";
+            assertEquals("chat", ModelsDevCatalog.protocol(google, "alias"));
+            assertEquals("gemini", ModelsDevCatalog.protocol(google + "/openai", "alias"));
+            assertEquals("chat", ModelsDevCatalog.protocol(anthropic, "alias"));
+            assertEquals("gemini", ModelProtocol.resolve("auto", "alias", google));
+            assertEquals("chat", ModelProtocol.resolve("auto", "alias", google + "/openai"));
+            assertEquals("anthropic", ModelProtocol.resolve("auto", "alias", anthropic));
+        } finally {
+            ModelsDevCatalog.publish(previous);
+        }
+    }
+
     @Test public void normalizesAnthropicMessagesUrl() {
         assertEquals("/responses", ModelProtocol.path("responses"));
         for (String prefix : new String[]{"https://api.anthropic.com", "https://proxy.example/anthropic"}) {
@@ -39,7 +90,7 @@ public class ModelProtocolTest {
             }
         }
     }
-    @Test public void buildsGeminiUrlsForRootAndVersionedBasesAndValidatesModelId() {
+    @Test public void buildsGeminiUrlsForRootAndVersionedBasesAndPreservesQualifiedModelPaths() {
         String root = "https://generativelanguage.googleapis.com";
         assertEquals(root + "/v1beta/models/gemini-4-neon:generateContent",
             ModelProtocol.url(Endpoint.validate(root), "gemini", "gemini-4-neon", false));
@@ -47,7 +98,10 @@ public class ModelProtocolTest {
             ModelProtocol.url(Endpoint.validate(root + "/v1beta/"), "gemini", "models/gemini-4-carbon", true));
         assertEquals(root + "/v1/models/gemini-4-argon:generateContent",
             ModelProtocol.url(Endpoint.validate(root + "/v1"), "gemini", "gemini-4-argon", false));
-        for (String model : new String[]{"", "models/../gemini-4-neon", "gemini-4-neon?alt=sse"})
+        String gateway = "https://gateway.test/gemini/v1beta";
+        assertEquals(gateway + "/google/gemini-4-argon:generateContent",
+            ModelProtocol.url(gateway, "gemini", "google/gemini-4-argon", false));
+        for (String model : new String[]{"", "..", "models/../gemini-4-neon", "gemini-4-neon?alt=sse", "bad model"})
             assertThrows(IllegalArgumentException.class, () -> ModelProtocol.url(root, "gemini", model, false));
     }
 

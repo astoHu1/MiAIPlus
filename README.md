@@ -55,7 +55,7 @@ MiAIPlus 不修改 Eta，只通过 Eta 的 AgentRuntimeService 接口转发任�
 在「模型 API」填写服务地址、API 密钥和模型名称，保存后开启「使用外部模型」，再重启小爱或热重载模块。控屏所用模型需要支持图片和工具调用。推理强度按[协议和模型](docs/models-dev.md)提供。
 
 - **Claude**：直连地址填 `https://api.anthropic.com` 或 `https://api.anthropic.com/v1`，也可填服务商提供的 Anthropic 地址。「自动」会将 `claude-*` 模型路由到 Anthropic Messages，无需手动切换即可使用目录中已声明的推理档位。
-- **Gemini**：直连地址填 `https://generativelanguage.googleapis.com`，填入 Gemini API 密钥，选择「自动」或「Gemini API」。手动填写账号可用的模型 ID，或点「从服务选择」。官方地址在「自动」下始终使用 Gemini API，路径以 `/openai` 结尾时改用 Chat Completions；其他地址仅将无服务商前缀的 `gemini-*` 模型路由到 Gemini API。控屏需要 Gemini 3 及以上模型。
+- **Gemini**：直连地址填 `https://generativelanguage.googleapis.com`，填入 Gemini API 密钥，选择「自动」或「Gemini API」。手动填写账号可用的模型 ID，或点「从服务选择」。官方地址在「自动」下始终使用 Gemini API，路径以 `/openai` 结尾时改用 Chat Completions。其他地址先按 models.dev 收录的服务商协议选择，未收录时仅将无服务商前缀的 `gemini-*` 路由到 Gemini API。推理强度同样来自 models.dev。
 
 如果代理仅支持 OpenAI 兼容协议，请按服务商要求手动选 Responses 或 Chat Completions。Anthropic 或 Gemini 代理需要 Bearer 认证时，在密钥栏填 `Bearer <令牌>`（含空格）。
 

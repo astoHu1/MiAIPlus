@@ -198,6 +198,34 @@ public final class PhoneUseLogTest {
             }
         }
     }
+    @Test public void requestBurdenCountsGeminiVisibleTextSignaturesCallsAndInlineImages() throws Exception {
+        enable(true);
+        JSONObject body = new JSONObject("""
+            {"systemInstruction":{"parts":[{"text":"system-secret"}]},"contents":[
+              {"role":"user","parts":[{"text":"user-secret"}]},
+              {"role":"model","parts":[{"text":"assistant-secret"},{"text":"hidden-secret","thought":true},
+                {"functionCall":{"name":"lookup","args":{"q":"argument-secret"}},"thoughtSignature":"signature-secret"}]},
+              {"role":"user","parts":[{"functionResponse":{"name":"lookup","response":{"output":"result-secret"},
+                "parts":[{"inlineData":{"mimeType":"image/png","data":"YQ=="}}]}},
+                {"inlineData":{"mimeType":"image/png","data":"Yg=="}}]}]}
+            """);
+        try (PhoneUseLog.Scope ignored = PhoneUseLog.scope("task", 1)) {
+            PhoneUseLog.request(body, "gemini");
+            JSONObject record = lastRequest();
+            assertEquals("system-secret".length(), record.getLong("systemTextChars"));
+            assertEquals("user-secret".length(), record.getLong("userTextChars"));
+            assertEquals("assistant-secret".length(), record.getLong("assistantTextChars"));
+            assertEquals("result-secret".length(), record.getLong("toolTextChars"));
+            assertEquals("signature-secret".length(), record.getLong("opaqueChars"));
+            assertEquals("{\"q\":\"argument-secret\"}".length(), record.getLong("argumentChars"));
+            assertEquals(1, record.getInt("functionCalls"));
+            assertEquals(1, record.getInt("functionResults"));
+            assertEquals(2, record.getInt("images"));
+            assertEquals(8, record.getLong("imageBase64Chars"));
+            assertFalse(output().contains("secret"));
+        }
+    }
+
     @Test public void disabledOrUnassociatedRequestsAreNotInspectedOrLogged() throws Exception {
         enable(false);
         JSONObject body = new JSONObject() {

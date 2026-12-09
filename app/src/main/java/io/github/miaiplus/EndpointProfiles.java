@@ -29,7 +29,8 @@ public final class EndpointProfiles {
             if (name.isBlank()) throw new IllegalArgumentException("请填写配置名称");
             String url = external || !endpoint.isBlank() ? Endpoint.validate(endpoint) : "";
             if (external && model.isBlank()) throw new IllegalArgumentException("请填写模型名称");
-            ModelProtocol.resolve(api, model);
+            // Gemini puts the model in the URL path, so reject an unusable ID at save time, not on the first request.
+            if ("gemini".equals(ModelProtocol.resolve(api, model, url)) && !model.isBlank()) GeminiProtocol.modelPath(model);
             return new Profile(id, name, url, apiKey, model, api);
         }
 

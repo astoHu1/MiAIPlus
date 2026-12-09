@@ -351,18 +351,24 @@ final class PhoneUseLog {
             RequestCounts counts = new RequestCounts();
             counts.text("system", body.opt("instructions"));
             if (messages == null) counts.text("user", body.opt("input"));
-            int count = 0, associatedImages = 0;
-            long imageBase64Chars = 0;
-            boolean phoneUse = false;
+            JSONObject systemInstruction = body.optJSONObject("systemInstruction");
+            JSONArray systemParts = systemInstruction == null ? null : systemInstruction.optJSONArray("parts");
+            if (systemParts != null) for (int i = 0; i < systemParts.length(); i++) {
+                JSONObject part = systemParts.optJSONObject(i);
+                if (part != null) counts.text("system", part.opt("text"));
+            }
+            ImageScan scan = new ImageScan(requestRef, api);
             if (messages != null) for (int i = 0; i < messages.length(); i++) {
                 JSONObject message = messages.optJSONObject(i);
                 if (message == null) continue;
                 String role = message.optString("role");
+                JSONArray geminiParts = message.optJSONArray("parts");
+                if (geminiParts != null) geminiParts(geminiParts, "model".equals(role) ? "assistant" : role, i, counts, scan);
                 counts.text(role, message.opt("content"));
                 if ("function_call_output".equals(message.optString("type"))) {
                     counts.functionResults++;
                     counts.text("tool", message.opt("output"));
-                    if (message.optString("output").contains("CONTINUE：控屏尚未完成。")) phoneUse = true;
+                    if (message.optString("output").contains("CONTINUE：控屏尚未完成。")) scan.phoneUse = true;
                 } else if ("tool".equals(role)) counts.functionResults++;
                 if ("function_call".equals(message.optString("type"))) {
                     counts.functionCalls++;
@@ -386,7 +392,7 @@ final class PhoneUseLog {
                 }
                 JSONArray content = message.optJSONArray("content");
                 if (message.opt("content") instanceof String text
-                    && text.contains("CONTINUE：控屏尚未完成。")) phoneUse = true;
+                    && text.contains("CONTINUE：控屏尚未完成。")) scan.phoneUse = true;
                 if (content == null) continue;
                 for (int j = 0; j < content.length(); j++) {
                     JSONObject part = content.optJSONObject(j);
@@ -394,28 +400,18 @@ final class PhoneUseLog {
                     String type = part.optString("type");
                     if (type.equals("text") || type.equals("input_text") || type.equals("output_text")) {
                         counts.text(role, part.opt("text"));
-                        if (part.optString("text").contains("CONTINUE：控屏尚未完成。")) phoneUse = true;
+                        if (part.optString("text").contains("CONTINUE：控屏尚未完成。")) scan.phoneUse = true;
                     }
                     if (!type.equals("image_url") && !type.equals("input_image")) continue;
-                    count++;
                     Object image = part.opt("image_url");
                     String url = image instanceof JSONObject object ? object.optString("url") : String.valueOf(image);
                     int comma = url.indexOf(',');
-                    boolean inline = url.startsWith("data:") && comma >= 0;
-                    if (inline) imageBase64Chars += url.length() - comma - 1;
-                    String digest = inline ? reference(url.substring(comma + 1)) : "non_inline";
-                    Trace trace;
-                    boolean known;
-                    synchronized (images) { known = images.containsKey(digest); trace = images.get(digest); }
-                    if (known) {
-                        associatedImages++;
-                        phoneUse = true;
-                        try (Scope ignored = use(trace)) {
-                            event("request_image", "requestRef", requestRef, "index", count, "messageIndex", i, "api", api, "imageDigest", digest);
-                        }
-                    }
+                    scan.add(url.startsWith("data:") && comma >= 0 ? url.substring(comma + 1) : null, i);
                 }
             }
+            int count = scan.count, associatedImages = scan.associated;
+            long imageBase64Chars = scan.base64Chars;
+            boolean phoneUse = scan.phoneUse;
             if (phoneUse || current.get() != null) {
                 JSONArray tools = body.optJSONArray("tools");
                 event("model_request", "requestRef", requestRef, "api", api,
@@ -431,6 +427,57 @@ final class PhoneUseLog {
                     "argumentChars", counts.argumentChars, "opaqueChars", counts.opaqueChars);
             }
         } catch (Exception ignored) { event("request_inspection_failed"); }
+    }
+    /** Gemini parts: text, signatures, calls, function responses and inline images, nested ones included. */
+    private static void geminiParts(JSONArray parts, String role, int messageIndex, RequestCounts counts, ImageScan scan) {
+        for (int j = 0; j < parts.length(); j++) {
+            JSONObject part = parts.optJSONObject(j);
+            if (part == null) continue;
+            if (!part.optBoolean("thought")) counts.text(role, part.opt("text"));
+            if (part.optString("text").contains("CONTINUE：控屏尚未完成。")) scan.phoneUse = true;
+            counts.opaqueChars += part.optString("thoughtSignature").length();
+            JSONObject call = part.optJSONObject("functionCall");
+            if (call != null) {
+                counts.functionCalls++;
+                JSONObject args = call.optJSONObject("args");
+                counts.argumentChars += args == null ? 0 : args.toString().length();
+            }
+            JSONObject response = part.optJSONObject("functionResponse");
+            if (response != null) {
+                counts.functionResults++;
+                JSONObject result = response.optJSONObject("response");
+                Object output = result == null ? null : result.opt("output");
+                counts.text("tool", output);
+                if (output instanceof String text && text.contains("CONTINUE：控屏尚未完成。")) scan.phoneUse = true;
+                JSONArray nested = response.optJSONArray("parts");
+                if (nested != null) geminiParts(nested, "tool", messageIndex, counts, scan);
+            }
+            JSONObject inline = part.optJSONObject("inlineData");
+            if (inline != null) scan.add(inline.optString("data", null), messageIndex);
+        }
+    }
+    /** Request image counters; a known screenshot digest links the request to its observation trace. */
+    private static final class ImageScan {
+        final String requestRef, api;
+        int count, associated;
+        long base64Chars;
+        boolean phoneUse;
+        ImageScan(String requestRef, String api) { this.requestRef = requestRef; this.api = api; }
+        void add(String base64, int messageIndex) {
+            count++;
+            if (base64 != null) base64Chars += base64.length();
+            String digest = base64 != null ? reference(base64) : "non_inline";
+            Trace trace;
+            boolean known;
+            synchronized (images) { known = images.containsKey(digest); trace = images.get(digest); }
+            if (!known) return;
+            associated++;
+            phoneUse = true;
+            try (Scope ignored = use(trace)) {
+                event("request_image", "requestRef", requestRef, "index", count, "messageIndex", messageIndex,
+                    "api", api, "imageDigest", digest);
+            }
+        }
     }
     private static JSONObject toolSizes(JSONArray tools) throws JSONException {
         if (tools == null || tools.length() == 0) return null;

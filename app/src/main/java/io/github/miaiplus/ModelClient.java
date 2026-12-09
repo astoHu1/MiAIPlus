@@ -30,7 +30,8 @@ public final class ModelClient {
     private static String[] listGeminiModels(String base, String key) throws Exception {
         java.util.List<String> models = new java.util.ArrayList<>();
         String token = "";
-        for (int page = 0; page < 10; page++) {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int page = 0; page < 20; page++) {
             String url = base + "/models?pageSize=1000"
                 + (token.isEmpty() ? "" : "&pageToken=" + java.net.URLEncoder.encode(token, "UTF-8"));
             JSONObject result = getJson(url, "gemini", key);
@@ -43,11 +44,16 @@ public final class ModelClient {
                     generates |= "generateContent".equals(methods.optString(j));
                 if (!generates) continue;
                 String name = model.getString("name");
-                models.add(name.startsWith("models/") ? name.substring("models/".length()) : name);
+                // models/x maps back to the same URL; a nested gateway path (models/google/x) must stay verbatim.
+                String bare = name.startsWith("models/") ? name.substring("models/".length()) : name;
+                models.add(bare.contains("/") ? name : bare);
             }
             token = result.optString("nextPageToken", "");
             if (token.isEmpty()) break;
+            if (!seen.add(token)) throw new IllegalStateException("模型列表分页无效");
         }
+        // A partial list would silently hide models; report it instead.
+        if (!token.isEmpty()) throw new IllegalStateException("模型列表过长");
         if (models.isEmpty()) throw new IllegalStateException("模型列表为空");
         return models.toArray(new String[0]);
     }
@@ -113,7 +119,9 @@ public final class ModelClient {
             return switch (config.api) {
                 case "responses" -> ModelProtocol.message(result);
                 case "anthropic" -> AnthropicProtocol.message(result);
-                case "gemini" -> GeminiProtocol.message(result);
+                // The planner asked for parallel_tool_calls:false, which generateContent cannot express.
+                case "gemini" -> tools == null ? GeminiProtocol.message(result)
+                    : GeminiProtocol.firstCallOnly(GeminiProtocol.message(result));
                 default -> result.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
             };
         } finally { run.connection = null; c.disconnect(); }

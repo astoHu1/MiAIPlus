@@ -4,20 +4,13 @@
 
 ## 匹配与请求
 
-目录先按服务地址和完整模型 ID 匹配；模型级 `provider` 设置优先。地址未收录时，按协议和完整模型 ID 查参考条目：Anthropic Messages 只查目录里的 `anthropic` 条目。未声明的档位不显示。
+目录先按服务地址和完整模型 ID 匹配；模型级 `provider` 设置优先，地址比较时忽略末尾的 `/v1` 或 `/v1beta`。地址未收录时，按协议和完整模型 ID 查参考条目：Anthropic Messages 只查 `anthropic` 条目，Gemini API 只查 `google` 条目（忽略 `models/`、`google/` 前缀）。未声明的档位不显示。
 
-档位来自 `reasoning_options` 的 `effort.values`。Chat、Responses 和 Messages 分别发送 `reasoning_effort`、`reasoning.effort`、`output_config.effort`；Qwen、DeepSeek 沿用各自的扩展字段。Claude 在「自动」模式识别为 Anthropic Messages 后，使用同一套目录规则。
+档位来自 `reasoning_options` 的 `effort.values`，只采用该协议对应适配器（`@ai-sdk/openai(-compatible)`、`@ai-sdk/anthropic`、`@ai-sdk/google`）的条目。Chat、Responses、Messages 和 Gemini API 分别发送 `reasoning_effort`、`reasoning.effort`、`output_config.effort` 和 `generationConfig.thinkingConfig.thinkingLevel`；Qwen、DeepSeek 沿用各自的扩展字段。Gemma 等只声明开关的模型保持模型默认。
 
-## Gemini API 内置档位
+## 自动协议
 
-Gemini API 不查 models.dev。MiAIPlus 按模型 ID 提供内置档位，非默认档位以小写写入 `generationConfig.thinkingConfig.thinkingLevel`。Gemini 4 的内置设置如下：
-
-| 模型 ID | 推理强度 |
-| --- | --- |
-| `gemini-4-neon`、`gemini-4-hydrogen` | 模型默认、`low`、`medium`、`high`、`xhigh` |
-| `gemini-4-carbon`、`gemini-4-argon`、`gemini-4-argon-cyber-permissive` | 模型默认、`low`、`medium`、`high` |
-
-没有内置规则的模型只显示「模型默认」。
+「自动」先认官方域名（Anthropic、Gemini），再看目录：服务地址和模型 ID 在目录里由 Anthropic、Google 或 OpenAI 兼容适配器提供时，分别使用 Messages、Gemini API 或 Chat/Responses。目录未收录时才按模型名推断，见 [架构](architecture.md#可选全局主模型替换)。冷启动目录尚未载入时先按模型名推断。
 
 ## 缓存与排查
 

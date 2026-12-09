@@ -152,6 +152,13 @@ public class EndpointProfilesTest {
         catch (IllegalStateException expected) { assertEquals(before, storage.values); }
     }
 
+    @Test public void validatesGeminiModelPathsWhenSavingExternalProfiles() {
+        var invalid = service("gemini", "Gemini", "", "bad model", "gemini");
+        assertThrows(IllegalArgumentException.class, () -> invalid.validated(true));
+        var qualified = service("gemini", "Gemini", "", "google/gemini-4-argon", "gemini").validated(true);
+        assertEquals("google/gemini-4-argon", qualified.model);
+    }
+
     @Test public void endpointAcceptsHttpsAndLanCleartextButRejectsRemoteCleartextAndCredentialUrls() {
         assertEquals("https://api.example.com/v1", Endpoint.validate("https://api.example.com/v1/"));
         for (String host : new String[]{"127.0.0.1", "localhost", "[::1]", "10.1.2.3", "192.168.1.1", "172.16.2.1", "172.31.2.1"})

@@ -9,7 +9,7 @@ public final class ModelProtocol {
     public static String resolve(String selection, String model) {
         return resolve(selection, model, "");
     }
-    /** Auto follows the model family, falling back to well-known official hosts when no model is set. */
+    /** Auto: official hosts, then models.dev evidence for the exact gateway and model, then the model family. */
     public static String resolve(String selection, String model, String endpoint) {
         if ("responses".equals(selection) || "chat".equals(selection) || "anthropic".equals(selection)
             || "gemini".equals(selection)) return selection;
@@ -27,6 +27,9 @@ public final class ModelProtocol {
         // Official native hosts keep their protocol for every listed model, including aliases such as Gemma.
         if (host.equals("generativelanguage.googleapis.com")) return openAiCompatible ? "chat" : "gemini";
         if (host.equals("api.anthropic.com")) return "anthropic";
+        // A gateway listed in models.dev for this exact model states its adapter; this beats name heuristics.
+        String listed = ModelsDevCatalog.protocol(endpoint, model);
+        if (listed != null) return listed;
         if (m.startsWith("gpt-6")) return "responses";
         if (family.startsWith("claude-")) return "anthropic";
         // Native Gemini IDs never carry a provider namespace; "google/gemini-*" is an aggregator's Chat alias.
@@ -55,7 +58,7 @@ public final class ModelProtocol {
     /** Gemini puts the model and streaming mode in the URL; other protocols ignore both. */
     static String url(String endpoint, String api, String model, boolean stream) {
         if (!"gemini".equals(api)) return url(endpoint, api);
-        return GeminiProtocol.base(endpoint) + "/models/" + GeminiProtocol.modelId(model)
+        return GeminiProtocol.base(endpoint) + "/" + GeminiProtocol.modelPath(model)
             + (stream ? ":streamGenerateContent?alt=sse" : ":generateContent");
     }
 

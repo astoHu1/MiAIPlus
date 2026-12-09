@@ -73,7 +73,10 @@ final class NativeResponsesAdapter {
         // Gemini carries the streaming mode in its URL, not the body.
         boolean stream = chat.optBoolean("stream");
         String replayIdentity = api + "\n" + url + "\n" + model;
-        if (convert) restore(chat, replayIdentity, api);
+        Object sessionHeader = Reflector.callMethod(request, "header", ModelHeaders.SESSION);
+        // Text-only replies have no call IDs to key on; only a stable conversation ID keeps them apart.
+        String session = sessionHeader instanceof String value && !value.isBlank() ? value : null;
+        if (convert) restore(chat, replayIdentity, session, api);
         JSONObject body = switch (api) {
             case "responses" -> ModelProtocol.request(chat);
             case "anthropic" -> AnthropicProtocol.request(chat);
@@ -85,8 +88,7 @@ final class NativeResponsesAdapter {
         PhoneUseLog.request(body, api, serialized);
         Object builder = Reflector.callMethod(request, "newBuilder");
         Reflector.callMethod(builder, "header", "User-Agent", ModelHeaders.USER_AGENT);
-        Object session = Reflector.callMethod(request, "header", ModelHeaders.SESSION);
-        if (!(session instanceof String value) || value.isBlank())
+        if (session == null)
             Reflector.callMethod(builder, "header", ModelHeaders.SESSION, java.util.UUID.randomUUID().toString());
         if (convert) {
             String endpoint = url.substring(0, url.length() - "/chat/completions".length());
@@ -121,9 +123,9 @@ final class NativeResponsesAdapter {
             Object replacement;
             if (stream) {
                 InputStream translated = track(anthropic
-                    ? new AnthropicStream(input, result -> remember(replayIdentity, result, api))
-                    : gemini ? new GeminiStream(input, result -> remember(replayIdentity, result, api))
-                    : new ResponsesStream(input, result -> remember(replayIdentity, result, api)));
+                    ? new AnthropicStream(input, result -> remember(replayIdentity, session, result, api))
+                    : gemini ? new GeminiStream(input, result -> remember(replayIdentity, session, result, api))
+                    : new ResponsesStream(input, result -> remember(replayIdentity, session, result, api)));
                 pending = translated;
                 Object source = Reflector.callStaticMethod(type("zg2.l0"), "source", translated);
                 Object buffered = Reflector.callStaticMethod(type("zg2.l0"), "buffer", source);
@@ -141,7 +143,7 @@ final class NativeResponsesAdapter {
                 }
                 JSONObject completion = anthropic ? AnthropicProtocol.completion(result)
                     : gemini ? GeminiProtocol.completion(result) : ModelProtocol.completion(result);
-                remember(replayIdentity, result, api);
+                remember(replayIdentity, session, result, api);
                 replacement = Reflector.callStaticMethod(type("gg2.i0"), "create", jsonType(), completion.toString());
             }
             Object responseBuilder = Reflector.callMethod(response, "newBuilder");
@@ -207,7 +209,11 @@ final class NativeResponsesAdapter {
             default -> "_responses_output";
         };
     }
-    private static synchronized void remember(String identity, JSONObject response, String api) {
+    private static String textKey(String identity, String session, Object content) {
+        if (session == null || !(content instanceof String text) || text.isEmpty()) return null;
+        return new JSONArray().put(identity).put(session).put("text").put(text).toString();
+    }
+    private static synchronized void remember(String identity, String session, JSONObject response, String api) {
         try {
             boolean anthropic = "anthropic".equals(api);
             String key;
@@ -216,6 +222,9 @@ final class NativeResponsesAdapter {
                 // Gemini parts are keyed through the same chat-shaped calls the host stores.
                 output = GeminiProtocol.outputParts(response);
                 key = key(identity, GeminiProtocol.toolCalls(output, response.optString("responseId", "")), true, false);
+                // A text reply's thought signature is replayed only within its own conversation.
+                if (key == null && GeminiProtocol.signed(output))
+                    key = textKey(identity, session, GeminiProtocol.visibleText(output));
             } else {
                 output = response.getJSONArray(anthropic ? "content" : "output");
                 key = key(identity, output, false, anthropic);
@@ -230,14 +239,16 @@ final class NativeResponsesAdapter {
             }
         } catch (Exception invalid) { /* Missing optional replay must not alter a completed response. */ }
     }
-    private static synchronized void restore(JSONObject chat, String identity, String api) throws Exception {
+    private static synchronized void restore(JSONObject chat, String identity, String session, String api) throws Exception {
         boolean anthropic = "anthropic".equals(api);
         JSONArray messages = chat.getJSONArray("messages");
         for (int i = 0; i < messages.length(); i++) {
             JSONObject message = messages.getJSONObject(i);
+            if (!"assistant".equals(message.optString("role"))) continue;
             JSONArray calls = message.optJSONArray("tool_calls");
-            if (calls == null || !"assistant".equals(message.optString("role"))) continue;
-            String value = outputs.get(key(identity, calls, true, anthropic));
+            String key = calls != null && calls.length() > 0 ? key(identity, calls, true, anthropic)
+                : "gemini".equals(api) ? textKey(identity, session, message.opt("content")) : null;
+            String value = key == null ? null : outputs.get(key);
             if (value != null) message.put(history(api), new JSONArray(value));
         }
     }

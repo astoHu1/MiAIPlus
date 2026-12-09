@@ -7,9 +7,9 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class GeminiProtocolTest {
-    @Test public void combinesInstructionsAndTurnsAndKeepsParallelFunctionResponsesTogether() throws Exception {
+    @Test public void combinesTurnsAndReturnsParallelResultsInCallOrderWithNestedImages() throws Exception {
         JSONObject chat = new JSONObject("""
-            {"temperature":0,"top_p":1,"max_tokens":8192,"messages":[
+            {"model":"google/gemini-4-argon","temperature":0,"top_p":1,"max_tokens":8192,"messages":[
               {"role":"system","content":"system instructions"},
               {"role":"developer","content":"tool instructions"},
               {"role":"user","content":"inspect"},
@@ -18,9 +18,9 @@ public class GeminiProtocolTest {
               {"role":"assistant","tool_calls":[
                 {"id":"wire-1","type":"function","function":{"name":"lookup","arguments":"{\\"page\\":1}"}},
                 {"id":"gemini_call_fixture_1","type":"function","function":{"name":"capture","arguments":"{}"}}]},
-              {"role":"tool","tool_call_id":"wire-1","content":"found"},
               {"role":"tool","tool_call_id":"gemini_call_fixture_1","content":[{"type":"text","text":"captured"},
-                {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,Yg=="}}]}]}
+                {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,Yg=="}}]},
+              {"role":"tool","tool_call_id":"wire-1","content":"found"}]}
             """);
         JSONObject body = GeminiProtocol.request(chat);
         JSONArray instructions = body.getJSONObject("systemInstruction").getJSONArray("parts");
@@ -56,6 +56,30 @@ public class GeminiProtocolTest {
         assertFalse(capture.has("id"));
         assertEquals("captured", capture.getJSONObject("response").getString("output"));
         assertImage(capture.getJSONArray("parts").getJSONObject(0), "image/jpeg", "Yg==");
+    }
+
+    @Test public void legacyModelsPlaceToolImagesAfterAllFunctionResponses() throws Exception {
+        JSONObject chat = new JSONObject("""
+            {"messages":[
+              {"role":"assistant","tool_calls":[
+                {"id":"gemini_call_fixture_0","type":"function","function":{"name":"lookup","arguments":"{}"}},
+                {"id":"gemini_call_fixture_1","type":"function","function":{"name":"lookup","arguments":"{}"}}]},
+              {"role":"tool","tool_call_id":"gemini_call_fixture_1","content":"second"},
+              {"role":"tool","tool_call_id":"gemini_call_fixture_0","content":[{"type":"text","text":"first"},
+                {"type":"image_url","image_url":{"url":"data:image/png;base64,YQ=="}}]}]}
+            """);
+        for (String model : new String[]{"gemini-1.5-pro", "models/gemini-2.5-pro", "google/gemma-3-27b-it"}) {
+            JSONArray turns = GeminiProtocol.request(chat.put("model", model)).getJSONArray("contents");
+            assertEquals(2, turns.length());
+            JSONArray results = turn(turns, 1, "user");
+            assertEquals(3, results.length());
+            JSONObject first = results.getJSONObject(0).getJSONObject("functionResponse");
+            JSONObject second = results.getJSONObject(1).getJSONObject("functionResponse");
+            assertEquals("first", first.getJSONObject("response").getString("output"));
+            assertEquals("second", second.getJSONObject("response").getString("output"));
+            assertFalse(first.has("parts"));
+            assertImage(results.getJSONObject(2), "image/png", "YQ==");
+        }
     }
 
     @Test public void keepsOriginalPartsForReplayAndExposesOnlyVisibleTextAndCalls() throws Exception {
@@ -101,6 +125,52 @@ public class GeminiProtocolTest {
         assertEquals(45, usage.getInt("total_tokens"));
         assertEquals(20, usage.getJSONObject("prompt_tokens_details").getInt("cached_tokens"));
         assertEquals(3, usage.getJSONObject("completion_tokens_details").getInt("reasoning_tokens"));
+    }
+
+    @Test public void assignsStableResponseIdAndDistinctCallIdsToIdenticalIdlessReplies() throws Exception {
+        String payload = """
+            {"candidates":[{"finishReason":"STOP","content":{"parts":[{"functionCall":{"name":"lookup"}}]}}]}
+            """;
+        JSONObject first = new JSONObject(payload), second = new JSONObject(payload);
+        String firstCall = GeminiProtocol.message(first).getJSONArray("tool_calls").getJSONObject(0).getString("id");
+        String secondCall = GeminiProtocol.message(second).getJSONArray("tool_calls").getJSONObject(0).getString("id");
+        String firstId = first.getString("responseId"), secondId = second.getString("responseId");
+        for (String id : new String[]{firstId, secondId}) {
+            assertTrue(id.startsWith("gemini-"));
+            java.util.UUID.fromString(id.substring("gemini-".length()));
+        }
+        assertNotEquals(firstId, secondId);
+        assertNotEquals(firstCall, secondCall);
+        assertEquals(firstCall, GeminiProtocol.message(first).getJSONArray("tool_calls").getJSONObject(0).getString("id"));
+        assertEquals(firstId, GeminiProtocol.completion(first).getString("id"));
+    }
+
+    @Test public void firstCallOnlyKeepsTheFirstCallAndNonCallPartsInReplayHistory() throws Exception {
+        JSONObject response = new JSONObject("""
+            {"candidates":[{"finishReason":"STOP","content":{"parts":[
+              {"text":"planning","thought":true},
+              {"functionCall":{"id":"first","name":"lookup"},"thoughtSignature":"keep"},
+              {"functionCall":{"id":"second","name":"capture"},"thoughtSignature":"drop"},
+              {"text":"checking"}]}}]}
+            """);
+        JSONObject message = GeminiProtocol.firstCallOnly(GeminiProtocol.message(response));
+        JSONArray calls = message.getJSONArray("tool_calls");
+        assertEquals(1, calls.length());
+        assertEquals("first", calls.getJSONObject(0).getString("id"));
+        JSONArray parts = message.getJSONArray("_gemini_parts");
+        JSONArray original = GeminiProtocol.outputParts(response);
+        assertEquals(new JSONArray().put(original.get(0)).put(original.get(1)).put(original.get(3)).toString(),
+            parts.toString());
+    }
+
+    @Test public void textOnlyReplayDetectsSignaturesWithoutExposingThoughtText() throws Exception {
+        JSONArray parts = new JSONArray("""
+            [{"text":"private","thought":true},{"text":"Check ","thoughtSignature":"signed"},{"text":"complete"}]
+            """);
+        assertTrue(GeminiProtocol.signed(parts));
+        assertEquals("Check complete", GeminiProtocol.visibleText(parts));
+        parts.getJSONObject(1).put("thoughtSignature", "");
+        assertFalse(GeminiProtocol.signed(parts));
     }
 
     @Test public void convertsFunctionDeclarationsChoicesAndStructuredOutput() throws Exception {

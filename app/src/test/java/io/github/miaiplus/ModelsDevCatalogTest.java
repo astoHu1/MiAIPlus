@@ -144,6 +144,62 @@ public class ModelsDevCatalogTest {
         assertEquals(List.of("default"), catalog(source).find(messages, "shared", "anthropic").choices());
     }
 
+    @Test public void geminiUsesExactGoogleAdapterEffortsAndDefaultsForUnsupportedModels() throws Exception {
+        String gemini = "https://gateway.test/gemini", model = "google/gemini-4-argon";
+        JSONObject source = new JSONObject()
+            .put("gateway", provider("https://gateway.test/v1", "@ai-sdk/openai-compatible", model,
+                model("high", "low", "medium").put("provider", new JSONObject()
+                    .put("npm", "@ai-sdk/google").put("api", gemini + "/v1beta"))))
+            .put("native", new JSONObject().put("api", "https://native.test/v1").put("npm", "@ai-sdk/google")
+                .put("models", new JSONObject()
+                    .put("gemini-4-neon", model("xhigh", "high", "none", "medium", "minimal", "max", "low", "high", "unknown"))
+                    .put("gemini-image", model("high").put("type", "image"))
+                    .put("gemma-toggle", new JSONObject().put("reasoning", true).put("reasoning_options",
+                        new JSONArray().put(new JSONObject().put("type", "toggle"))))));
+        ModelsDevCatalog previous = ModelsDevCatalog.current();
+        try {
+            ModelsDevCatalog.publish(catalog(source));
+            for (String suffix : List.of("", "/v1", "/v1beta/")) {
+                assertEquals(List.of("default", "low", "medium", "high"),
+                    ReasoningPolicy.plan(gemini + suffix, model, "gemini").choices());
+            }
+            assertEquals(List.of("default"), ReasoningPolicy.plan("https://gateway.test/v1", model, "gemini").choices());
+            assertEquals(List.of("default", "minimal", "low", "medium", "high", "xhigh"),
+                ReasoningPolicy.plan("https://native.test/v1beta", "models/gemini-4-neon", "gemini").choices());
+            for (String unsupported : List.of("gemini-image", "gemma-toggle")) {
+                assertEquals(List.of("default"), ReasoningPolicy.plan("https://native.test", unsupported, "gemini").choices());
+            }
+        } finally {
+            ModelsDevCatalog.publish(previous);
+        }
+    }
+
+    @Test public void googleReferenceOnlySuppliesGeminiEffortsAtUnlistedEndpoints() throws Exception {
+        String model = "gemini-4-neon", unknown = "https://unlisted.test/v1beta", chat = "https://chat.test/v1";
+        JSONObject source = new JSONObject()
+            .put("google", provider("", "@ai-sdk/google", model, model("low", "medium", "high", "xhigh")))
+            .put("openai", provider("https://api.openai.com/v1", "@ai-sdk/openai", model, model("minimal")))
+            .put("chat", provider(chat, "@ai-sdk/openai-compatible", model, model("max")))
+            .put("native", provider("https://native.test/v1beta", "@ai-sdk/google", "gemini-4-argon", model("low")));
+        ModelsDevCatalog previous = ModelsDevCatalog.current();
+        try {
+            ModelsDevCatalog.publish(catalog(source));
+            for (String id : List.of(model, "models/" + model, "google/" + model, "models/google/" + model)) {
+                assertEquals(List.of("default", "low", "medium", "high", "xhigh"),
+                    ReasoningPolicy.plan(unknown, id, "gemini").choices());
+            }
+            for (String endpoint : List.of(chat, "https://native.test")) {
+                assertEquals(List.of("default"), ReasoningPolicy.plan(endpoint, model, "gemini").choices());
+            }
+            for (String api : List.of("chat", "responses")) {
+                assertEquals(List.of("default", "minimal"), ReasoningPolicy.plan(unknown, model, api).choices());
+                assertEquals(List.of("default"), ReasoningPolicy.plan(unknown, "google/" + model, api).choices());
+            }
+        } finally {
+            ModelsDevCatalog.publish(previous);
+        }
+    }
+
     @Test public void booleanReasoningNeverInventsEffortsAndUnknownValuesAreIgnored() throws Exception {
         JSONObject models = new JSONObject().put("fixed", new JSONObject().put("reasoning", true))
             .put("disabled", model("high").put("reasoning", false))
