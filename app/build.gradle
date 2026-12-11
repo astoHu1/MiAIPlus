@@ -6,7 +6,7 @@ plugins {
 android {
     namespace 'io.github.miaiplus'
     compileSdk 37
-    compileSdkMinor 0
+    compileSdkMinor 2
     buildToolsVersion '37.0.0'
     defaultConfig {
         applicationId 'io.github.miaiplus'
@@ -52,13 +52,14 @@ dependencies {
     implementation 'androidx.activity:activity-compose:1.13.0'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.0'
-    implementation 'top.yukonga.miuix.kmp:miuix-ui:0.9.4'
-    implementation 'top.yukonga.miuix.kmp:miuix-preference:0.9.4'
+    implementation 'top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc06'
+    implementation 'top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc06'
+    implementation 'top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc06'
     compileOnly 'io.github.libxposed:api:102.0.0'
     implementation 'io.github.libxposed:service:102.0.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'io.github.libxposed:api:102.0.0'
     testImplementation 'org.json:json:20240303'
     testImplementation 'org.robolectric:robolectric:4.17'
-    testImplementation 'org.jetbrains.compose.ui:ui-test-junit4:1.12.0'
+    testImplementation 'org.jetbrains.compose.ui:ui-test-junit4:1.13.0'
 }

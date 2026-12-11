@@ -69,7 +69,7 @@ MiAIPlus 不修改 Eta，只通过 Eta 的 AgentRuntimeService 接口转发任�
 
 ## 构建
 
-需要 JDK 17+、Android SDK 37 和 build-tools 37.0.0。
+需要 JDK 17+、Android SDK platform 37.2 和 build-tools 37.0.0。
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assemblePreview

@@ -18,7 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -34,7 +33,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 
 /** Every page of the settings app. Tabs are stack roots; the rest can be pushed from any page. */
 internal enum class Route(val title: String) {
@@ -110,7 +110,7 @@ internal fun SettingsApp(state: SettingsState, openSettings: (Boolean) -> Unit, 
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     if (stack.size > 1) IconButton(onClick = ::back, modifier = Modifier.size(48.dp)) {
-                        Icon(MiuixIcons.Basic.ArrowRight, "返回", Modifier.rotate(180f))
+                        Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), "返回", Modifier.size(24.dp))
                     }
                 },
                 actions = {

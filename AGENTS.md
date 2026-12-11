@@ -29,7 +29,7 @@ Module metadata: `app/src/main/resources/META-INF/xposed/`; never restore legacy
 
 ## Build and Validation
 
-Use JDK 17+, SDK platform 37 / build-tools 37.0.0, Gradle wrapper 9.6.0, AGP 9.4.1, and Kotlin/Compose plugin 2.4.20; targetSdk remains 35. Set local `JAVA_HOME` / `ANDROID_HOME`; never commit machine-specific paths.
+Use JDK 17+, SDK platform 37.2 / build-tools 37.0.0, Gradle wrapper 9.6.0, AGP 9.4.1, and Kotlin/Compose plugin 2.4.20; targetSdk remains 35. Set local `JAVA_HOME` / `ANDROID_HOME`; never commit machine-specific paths.
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug

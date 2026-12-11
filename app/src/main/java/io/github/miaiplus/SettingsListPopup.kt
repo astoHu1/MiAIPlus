@@ -54,7 +54,7 @@ import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * Miuix 0.9.4 popup layout, adapted to decorate the actual animated menu surface.
+ * Miuix 0.9.5 popup layout, adapted to decorate the actual animated menu surface.
  * Its public popupModifier belongs to the full-screen dismissal layer, so adding
  * elevation there would shadow the screen rather than the menu.
  * Keeps upstream positioning, reveal, predictive back and dismissal behavior.
@@ -201,35 +201,50 @@ internal fun SettingsListPopup(
                     .layout { measurable, constraints ->
                         val windowBounds = layoutInfo.windowBounds
                         val popupMargin = layoutInfo.popupMargin
+                        val hostX = hostPositionInWindow.x.toInt()
+                        val hostY = hostPositionInWindow.y.toInt()
+                        val placementBounds = IntRect(
+                            left = maxOf(windowBounds.left, hostX),
+                            top = maxOf(windowBounds.top, hostY),
+                            right = minOf(windowBounds.right, hostX + constraints.maxWidth)
+                                .coerceAtLeast(maxOf(windowBounds.left, hostX)),
+                            bottom = minOf(windowBounds.bottom, hostY + constraints.maxHeight)
+                                .coerceAtLeast(maxOf(windowBounds.top, hostY)),
+                        )
                         val minHeightPx = ListPopupDefaults.MinPopupHeight.roundToPx()
+                        val resolvedMaxHeight = maxHeight?.roundToPx()
+                            ?.coerceAtLeast(minHeightPx)?.coerceAtMost(placementBounds.height)
+                            ?: (placementBounds.height - popupMargin.top - popupMargin.bottom).coerceAtLeast(0)
+                        val maxWidthPx = (placementBounds.width - popupMargin.left - popupMargin.right)
+                            .coerceAtLeast(0)
+                            .coerceAtMost(constraints.maxWidth)
                         val placeable = measurable.measure(
                             constraints.copy(
-                                maxHeight = maxHeight?.roundToPx()?.coerceAtLeast(minHeightPx)
-                                    ?: (windowBounds.height - popupMargin.top - popupMargin.bottom)
-                                        .coerceAtLeast(minHeightPx),
-                                minHeight = if (minHeightPx <= constraints.maxHeight) minHeightPx else constraints.maxHeight,
-                                maxWidth = constraints.maxWidth,
-                                minWidth = minWidth.roundToPx().coerceAtMost(constraints.maxWidth),
+                                maxHeight = resolvedMaxHeight,
+                                minHeight = minOf(minHeightPx, resolvedMaxHeight),
+                                maxWidth = maxWidthPx,
+                                minWidth = minWidth.roundToPx().coerceAtMost(maxWidthPx),
                             ),
                         )
                         val measuredSize = IntSize(placeable.width, placeable.height)
 
                         val calculatedOffset = popupPositionProvider.calculatePosition(
                             parentBounds,
-                            windowBounds,
+                            placementBounds,
                             layoutDirection,
                             measuredSize,
                             popupMargin,
                             alignment,
                         )
 
-                        val adjustedOffset = IntOffset(
-                            x = calculatedOffset.x - hostPositionInWindow.x.toInt(),
-                            y = calculatedOffset.y - hostPositionInWindow.y.toInt(),
-                        )
-
                         layout(constraints.maxWidth, constraints.maxHeight) {
-                            placeable.place(adjustedOffset)
+                            val hostPos = coordinates?.positionInWindow() ?: hostPositionInWindow
+                            placeable.place(
+                                IntOffset(
+                                    x = calculatedOffset.x - hostPos.x.toInt(),
+                                    y = calculatedOffset.y - hostPos.y.toInt(),
+                                ),
+                            )
                         }
                     },
             ) {
