@@ -45,7 +45,7 @@ MCP「添加」文字按钮与分组标题居中、对齐卡片内容边缘，�
 
 插件页分为「内置工具」和「MCP 插件」；具体操作见下方[插件页](#插件页)。
 
-界面沿用 Miuix 0.9.4 控件、间距和颜色，跟随系统深浅色，内容最大宽度 680 dp。
+界面沿用 Miuix 0.9.5-rc06 控件、间距和颜色，跟随系统深浅色，内容最大宽度 680 dp。
 
 小型下拉选择和日志更多菜单使用 `SettingsListPopup`，保留 Miuix 的选中态、定位、动画和关闭方式，增加阴影与 0.5 dp 描边。确认／编辑对话框沿用原样式。开启「小爱对话 → 使用外部模型」会将规划模型保存为「小爱当前模型」并禁用该选择；关闭后可手动选择独立外部规划。
 
@@ -158,6 +158,8 @@ adb shell cmd appops set io.github.miaiplus 10021 allow
 ```
 
 其余陷阱（测试包必须用 `-PsettingsUiTests=true` 构建、残留 instrumentation、`uiautomator dump` 等不到空闲、不要手点验证流程）见 [设备测试环境陷阱](validation/prompt-persona-2026-11-14.md#设备测试环境陷阱务必先读)。
+
+`python3 scripts/settings_ui_device_test.py --pull-screenshots <目录>` 安装已构建的 Preview 与测试 APK、授予上述 op，依次运行 `menus`、`plugins`、`prompt`、`numberInput` 并汇总 PASS／FAIL；截图需 root 读取。完整表单模式（`--modes default`）目前在虚拟屏检查返回后点击「首页」处失败，Miuix 0.9.4 与 0.9.5-rc06 相同，尚未定位。
 
 `-e virtualIdle true` 提供 45 秒页面空闲采样窗口，不启动 root 前置检查或能力检测。测试应用标签为「虚拟屏测试」，搜索使用包名 `virtualfixture`，避免误点同名输入框。日志专项入口与清空影响见 [详细日志](phone-use-logging.md#设备回归)。
 
