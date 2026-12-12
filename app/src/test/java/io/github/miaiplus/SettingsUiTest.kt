@@ -231,6 +231,47 @@ class SettingsUiTest {
         compose.onNodeWithTag("tab-Home").assertIsSelected()
     }
 
+    @Test fun aboutTabShowsAppAndDeviceInfoAndRestoresCreditsOnRecreation() {
+        compose.onNodeWithTag("tab-About").performClick()
+        compose.onNodeWithTag("tab-About").assertIsSelected()
+        compose.onNodeWithTag("page-About").assertExists()
+        for (label in listOf("MiAIPlus", "设备型号", "系统版本", "小爱版本", "项目地址", "帮助")) {
+            compose.onNodeWithText(label, useUnmergedTree = true).assertExists()
+        }
+        compose.onNodeWithText(BuildConfig.VERSION_NAME, substring = true).assertExists()
+        compose.onNodeWithText("${android.os.Build.VERSION.INCREMENTAL} · Android ${android.os.Build.VERSION.RELEASE}").assertExists()
+        compose.onNodeWithText("引用", useUnmergedTree = true).performScrollTo().performClick()
+        compose.onNodeWithTag("page-Credits").assertExists()
+        compose.onNodeWithTag("tab-About").assertIsSelected()
+        for (name in listOf("Miuix", "Termux MCP", "models.dev")) {
+            compose.onNodeWithText(name, useUnmergedTree = true).assertExists()
+        }
+
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithTag("page-Credits").assertExists()
+        compose.onNodeWithTag("tab-About").assertIsSelected()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithTag("page-About").assertExists()
+        compose.onNodeWithTag("tab-About").assertIsSelected()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithTag("page-Home").assertExists()
+        compose.onNodeWithTag("tab-Home").assertIsSelected()
+    }
+
+    @Test fun openingAboutFromDirtyModelRequiresConfirmation() {
+        compose.onNodeWithTag("tab-Model").performClick()
+        compose.onNodeWithText("配置名称").performTextReplacement("关于页切换草稿")
+        compose.onNodeWithTag("tab-About").performClick()
+        compose.onNodeWithText("保存当前配置？").assertExists()
+        compose.onNodeWithTag("tab-Model").assertIsSelected()
+        compose.onNodeWithText("取消", useUnmergedTree = true).performClick()
+        compose.onNode(hasSetTextAction() and hasText("关于页切换草稿")).assertExists()
+        compose.onNodeWithTag("tab-About").performClick()
+        compose.onNodeWithText("放弃修改").performClick()
+        compose.onNodeWithTag("tab-About").assertIsSelected()
+        compose.onNodeWithTag("page-About").assertExists()
+    }
+
     @Test fun deletingAnMcpPluginFromItsPageReturnsToThePluginList() {
         val state = ViewModelProvider(compose.activity)[SettingsState::class.java]
         compose.runOnIdle {

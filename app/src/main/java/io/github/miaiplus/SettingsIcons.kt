@@ -56,6 +56,12 @@ internal object SettingsIcons {
         quadTo(6f, 14f, 6f, 12f); quadTo(6f, 10f, 4f, 10f)
         lineTo(3f, 10f); lineTo(3f, 6f); quadTo(3f, 5f, 4f, 5f); close()
     }
+    val About = outline("About") {
+        moveTo(21f, 12f); arcTo(9f, 9f, 0f, true, true, 3f, 12f)
+        arcTo(9f, 9f, 0f, true, true, 21f, 12f)
+        moveTo(12f, 8f); lineTo(12f, 8.3f)
+        moveTo(12f, 11.5f); lineTo(12f, 16f)
+    }
     val Eye = outline("Eye") {
         moveTo(2f, 12f); quadTo(7f, 5f, 12f, 5f); quadTo(17f, 5f, 22f, 12f)
         quadTo(17f, 19f, 12f, 19f); quadTo(7f, 19f, 2f, 12f); close()

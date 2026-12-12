@@ -38,15 +38,15 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 
 /** Every page of the settings app. Tabs are stack roots; the rest can be pushed from any page. */
 internal enum class Route(val title: String) {
-    Home("MiAIPlus"), Model("模型 API"), Plugins("插件"),
+    Home("MiAIPlus"), Model("模型 API"), Plugins("插件"), About("关于"),
     Control("控屏配置"), Virtual("虚拟屏"), Termux("Termux 配置"), Mcp("MCP 插件"),
     Prompt("系统提示词"),
-    Status("运行状态"), Test("直接测试"), Logs("日志");
+    Status("运行状态"), Test("直接测试"), Logs("日志"), Credits("引用");
 
-    val isTab: Boolean get() = this == Home || this == Model || this == Plugins
+    val isTab: Boolean get() = this in Tabs
 }
 
-private val Tabs = listOf(Route.Home, Route.Model, Route.Plugins)
+private val Tabs = listOf(Route.Home, Route.Model, Route.Plugins, Route.About)
 
 /** One stack entry on screen. Equal frames are the same page, so the transition can key on them. */
 private data class Frame(val tab: Route, val route: Route, val depth: Int)
@@ -103,9 +103,11 @@ internal fun SettingsApp(state: SettingsState, openSettings: (Boolean) -> Unit, 
     // Plugin labels may be 80 characters; the large title wraps without a line limit.
     val title = if (page == Route.Mcp) state.plugins.entries.firstOrNull { it.id() == mcpId }?.label()
         ?.let { if (it.length > 14) it.take(13) + "…" else it } ?: page.title else page.title
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     Scaffold(
+        contentWindowInsets = if (page == Route.About) insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom) else insets,
         topBar = {
-            TopAppBar(
+            if (page != Route.About) TopAppBar(
                 title = title,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
@@ -128,6 +130,7 @@ internal fun SettingsApp(state: SettingsState, openSettings: (Boolean) -> Unit, 
                             icon = when (tab) {
                                 Route.Home -> SettingsIcons.Home
                                 Route.Model -> SettingsIcons.Model
+                                Route.About -> SettingsIcons.About
                                 else -> SettingsIcons.Plugins
                             },
                             label = if (tab == Route.Home) "首页" else tab.title,
@@ -169,18 +172,20 @@ internal class Navigation(val open: (Route) -> Unit, val back: () -> Unit, val o
 @Composable
 private fun PageBody(route: Route, state: SettingsState, nav: Navigation, mcpId: String?, followLogs: Boolean,
                      openSettings: (Boolean) -> Unit, onScreenTask: () -> Unit) {
-    // Lazy pages own their scrolling; everything else scrolls as one column.
+    // About draws its own full-bleed header. Lazy pages also own their scrolling.
     val ownScroll = route == Route.Model || route == Route.Prompt || route == Route.Logs
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.widthIn(max = 680.dp).fillMaxWidth()
+            if (route == Route.About) Modifier.fillMaxSize() else Modifier.widthIn(max = 680.dp).fillMaxWidth()
                 .then(if (ownScroll) Modifier else Modifier.verticalScroll(scroll)).imePadding()
                 .padding(top = 8.dp, bottom = if (route == Route.Model || route == Route.Prompt) 0.dp else 24.dp),
         ) {
-            if (route != Route.Model && route != Route.Prompt) state.error?.let { ErrorGroup(it) }
+            if (route != Route.Model && route != Route.Prompt && route != Route.About) state.error?.let { ErrorGroup(it) }
             when (route) {
                 Route.Home -> HomePage(state, nav)
+                Route.About -> AboutPage(nav)
+                Route.Credits -> CreditsPage()
                 Route.Model -> ModelPage(state)
                 Route.Prompt -> PromptPage(state)
                 Route.Plugins -> PluginPage(state.plugins, state.config.enabled, state.config.planner == "native", nav)
